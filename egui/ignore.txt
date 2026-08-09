@@ -1,0 +1,183 @@
+use eframe::egui;
+// use eframe::egui::Color32;
+// use eframe::egui::RichText;
+mod comunicacion;
+pub mod encrip;
+
+use comunicacion::ClienteTcp;
+
+fn main() -> eframe::Result {
+    let opciones = eframe::NativeOptions::default();
+
+    eframe::run_native(
+        "Curso de egui",
+        opciones,
+        Box::new(|_cc| Ok(Box::new(Miapp::default()))),
+    )
+}
+struct Miapp {
+    cotador: i32,
+    usuario_t: String,
+    ip_ser: String,
+    con: bool,
+    pro: bool,
+    conexion: Option<ClienteTcp>
+}
+
+impl Default for Miapp {
+    fn default() -> Self {
+
+        Self {
+            cotador: 0,
+            usuario_t: String::new(),
+            ip_ser: "197.168.101.8:12345".to_string(),
+            con: false,
+            pro: false,
+            conexion: None,
+        }
+    }
+}
+
+impl eframe::App for Miapp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+
+        ui.heading("Bienvenido A EGUI!");
+        ui.separator();
+        ui.add_space(20.0);
+
+        // Creamos 2 columnas: la primera medirá el 25% de la pantalla y la segunda el resto
+        ui.columns(2, |columnas| {
+
+            // --- COLUMNA 0 (El menú de la izquierda) ---
+            let ui_izquierda = &mut columnas[0];
+            ui_izquierda.heading("Controles");
+            ui_izquierda.separator();
+            ui_izquierda.add_space(10.0);
+
+            if ui_izquierda.button("➕ Sumar").clicked() {
+                self.cotador += 1;
+            }
+            ui_izquierda.add_space(5.0);
+            if ui_izquierda.button("➖ Restar").clicked() {
+                self.cotador -= 1;
+            }
+
+            ui_izquierda.add_space(15.0);
+            ui_izquierda.add(egui::Slider::new(&mut self.cotador, -100..=100).text("nivel"));
+
+            ui_izquierda.add_space(15.0);
+            ui_izquierda.checkbox(&mut self.pro, "Modo Pro");
+
+            // Modifica la columna izquierda en tu src/main.rs para que use 'ip_ser' y llame a 'conectar':
+
+            ui_izquierda.label("Dirección del Servidor:");
+            // 1. Usamos el campo que declaraste:
+            ui_izquierda.add(egui::TextEdit::singleline(&mut self.ip_ser));
+            ui_izquierda.add_space(5.0);
+
+            if self.conexion.is_none() {
+                if ui_izquierda.button("Conectar al Servidor").clicked() {
+                    // 2. ¡Llamamos a la función conectar que el compilador dice que no usas!
+                    match ClienteTcp::conectar(&self.ip_ser) {
+                        Ok(cli) => {
+                            println!("[INFO] Conectado exitosamente!");
+                            self.conexion = Some(cli);
+                        }
+                        Err(e) => {
+                            println!("[ERROR] No se pudo conectar: {}", e);
+                        }
+                    }
+                }
+            } else {
+                ui_izquierda.colored_label(egui::Color32::from_rgb(46, 204, 113), "Conectado");
+                if ui_izquierda.button("Desconectar").clicked() {
+                    self.conexion = None;
+                }
+            }
+
+            // --- COLUMNA 1 (El contenido de la derecha) ---
+            let ui_derecha = &mut columnas[1];
+            ui_derecha.heading("Contenido Principal");
+            ui_derecha.add_space(10.0);
+
+            let usuario = ui_derecha.add(
+                egui::TextEdit::singleline(&mut self.usuario_t)
+                    .hint_text("Escribe tu nombre y presiona Enter...")
+            );
+
+            if usuario.lost_focus() && ui_derecha.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.con = true;
+            }
+
+            ui_derecha.add_space(20.0);
+
+            let tipe = if self.pro { " [PRO]" } else { " [ESTANDAR]" };
+            let text = self.usuario_t.to_string() + tipe;
+
+            if self.con {
+                ui_derecha.group(|ui| {
+                    ui.label(egui::RichText::new("DATOS GUARDADOS:").strong());
+                    ui.add_space(5.0);
+                    ui.label(format!("👤 Usuario: {}", text));
+                    ui.label(format!("🔢 Contador: {}", self.cotador));
+                });
+            }
+
+            if ui_derecha.button("Enviar").clicked() {
+
+                if let Some(ref mut mi_cliente) = self.conexion {
+
+                    match mi_cliente.enviar(&text, &self.cotador.to_string()) {
+                        Ok(_) => println!("Enviado"),
+                        Err(e) => println!("Error {}", e),
+                    }
+                } else {
+                    println!("Error no se pudo enviar");
+                }
+            }
+        });
+    }
+}
+
+// ui.heading("Bienvenido A EGUI!");
+//
+// ui.add_space(40.0);
+//
+// let usuario = ui.add(
+//     egui::TextEdit::singleline(&mut self.usuario_t)
+//         .hint_text("Excribe y preciona Enter..."),
+// );
+//
+// if usuario.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+//     self.con = true;
+// }
+//
+// if self.con {
+//     ui.horizontal(|ui| {
+//         ui.label(
+//             RichText::new(format!("Hola, {}", self.usuario_t))
+//                 .size(30.0)
+//                 .strong()
+//                 .color(Color32::from_rgb(52, 152, 219)),
+//         );
+//         ui.label(
+//             RichText::new(format!("Contador en: {}", self.cotador))
+//                 .size(30.0)
+//                 .strong()
+//                 .color(Color32::from_rgb(152, 219, 52)),
+//         );
+//     });
+// }
+//
+// ui.horizontal(|ui| {
+//     if ui.button("Incrementar").clicked() {
+//         self.cotador += 1;
+//     };
+//     if ui.button("Decrementar").clicked() {
+//         self.cotador -= 1;
+//     };
+// });
+
+// if ui.button("Cambiar a administrador").clicked() {
+//     self.nombre = "Admin_Zet".to_string();
+// }
