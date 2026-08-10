@@ -113,6 +113,17 @@ pub fn detectar(
 
     imgcodecs::imwrite("debug_imeg.png", &mascara_dilatada, &Vector::new())?;
 
+    let mut debug_full = imagen_or.clone();
+    imgproc::rectangle(
+        &mut debug_full,
+        roi,
+        opencv::core::Scalar::new(0.0, 0.0, 255.0, 0.0), // rojo, en BGR
+        3,
+        imgproc::LINE_8,
+        0,
+    )?;
+    imgcodecs::imwrite("debug_roi.png", &debug_full, &Vector::new())?;
+
     let mut contornos: Vector<Vector<Point>> = Vector::new();
     imgproc::find_contours(
         &mascara_dilatada,
