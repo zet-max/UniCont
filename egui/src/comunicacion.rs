@@ -32,7 +32,7 @@ impl ClienteTcp {
         Ok(Self { stream })
     }
 
-    pub async fn user(&mut self, user: &[u8], password: &[u8], tipo: u8) -> std::io::Result<()> {
+    pub async fn user(&mut self, user: &[u8], password: &[u8], tipo: u8) -> std::io::Result<bool> {
         let len1 = user.len() as u8;
         let len2 = password.len() as u8;
 
@@ -42,7 +42,12 @@ impl ClienteTcp {
         self.stream.write_all(&[len2]).await?;
         self.stream.write_all(&password).await?;
 
-        Ok(())
+        let mut buf_bool = [0u8; 1];
+
+        self.stream.read_exact(&mut buf_bool).await?;
+
+        let mi_bool: bool = buf_bool[0] != 0;
+        Ok(mi_bool)
     }
 
     pub async fn plan(
@@ -72,6 +77,22 @@ impl ClienteTcp {
         let datos_enviar = String::from_utf8(datos_buf).unwrap();
 
         Ok(datos_enviar)
+    }
+
+    pub async fn plan_final(
+        &mut self,
+        datos_fin: &crate::template::Plantillas,
+        tipo: u8,
+    ) -> std::io::Result<()> {
+        let bytes = bincode::serde::encode_to_vec(datos_fin, bincode::config::standard()).unwrap();
+
+        let len1 = (bytes.len() as u32).to_be_bytes();
+
+        self.stream.write_all(&[tipo]).await?;
+        self.stream.write_all(&len1).await?;
+        self.stream.write_all(&bytes).await?;
+
+        Ok(())
     }
 
     pub async fn enviar(&mut self, mensaje: &[u8], tipo: u8) -> std::io::Result<()> {

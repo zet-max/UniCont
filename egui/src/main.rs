@@ -9,7 +9,7 @@ pub mod template;
 pub mod user;
 
 use comunicacion::ClienteTcp;
-use template::{Plantillas, Template};
+use template::{Template};
 use user::User;
 
 fn main() -> eframe::Result {
@@ -45,7 +45,7 @@ impl Default for Miapp {
             preview_arch: None,
             bytes_arch: None,
             enviado: false,
-            botun: 2,
+            botun: 0,
             clien: clien,
             runtime: runtame,
             user: User::new(),
@@ -116,13 +116,8 @@ impl eframe::App for Miapp {
                 }
 
                 if self.botun == 2 {
-                    match self.template.main(ui, Vec::new(), &mut self.clien) {
-                        Ok(texto) => {
-                            if texto != (Plantillas { formatos: Vec::new() }) {
-                                println!("{:?}", texto);
-                            }
-                        }
-                        Err(e) => eprintln!("Error parseando plantillas: {}", e), // <- esto te va a confirmar el bug exacto
+                    if self.template.main(ui, Vec::new(), &mut self.clien) {
+                        self.botun = 3;
                     }
                 }
 

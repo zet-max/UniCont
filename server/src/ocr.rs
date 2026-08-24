@@ -43,7 +43,7 @@ const CLASES: [&str; 37] = [
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Celda {
+pub struct Celda {
     x: i32,
     y: i32,
     w: i32,
@@ -51,20 +51,20 @@ struct Celda {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct Columna {
+pub struct Columna {
     columna: String,
     tipo: String,
     celdas: Vec<Celda>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct Formato {
+pub struct Formato {
     name: String,
     cabeseras: Vec<Columna>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct JsonFinal {
+pub struct JsonFinal {
     formatos: Vec<Formato>,
 }
 
@@ -117,7 +117,7 @@ pub fn detectar(
     imgproc::rectangle(
         &mut debug_full,
         roi,
-        opencv::core::Scalar::new(0.0, 0.0, 255.0, 0.0), // rojo, en BGR
+        Scalar::new(0.0, 0.0, 255.0, 0.0), // rojo, en BGR
         3,
         imgproc::LINE_8,
         0,
@@ -252,11 +252,15 @@ pub fn detectar(
 
 pub fn guardar_json_usuario(
     name_user: &str,
-    contenido: &str
+    contenido: JsonFinal,
 ) -> opencv::Result<()> {
 
     let nombre_arch = format!("{}.json", name_user);
-    fs::write(&nombre_arch, contenido).expect("no se pudo escribir el archivo json");
+
+    let texto = serde_json::to_string_pretty(&contenido)
+        .expect("Error al serrializar json");
+
+    fs::write(&nombre_arch, texto).expect("no se pudo escribir el archivo json");
     Ok(())
 }
 
@@ -301,7 +305,7 @@ pub fn recortes(
 type ModeloOnnx = TypedRunnableModel<TypedModel>;
 
 pub fn cargar_modelo(ruta_onnx: &str) -> TractResult<ModeloOnnx> {
-    let model = tract_onnx::onnx()
+    let model = onnx()
         .model_for_path(ruta_onnx)?
         .with_input_fact(
             0,

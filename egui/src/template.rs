@@ -3,7 +3,7 @@ use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
-use serde::de::Unexpected::Option;
+// use serde::de::Unexpected::Option;
 use tokio::runtime::Runtime;
 
 #[derive(PartialEq, Copy, Clone, Serialize, Deserialize, Debug)]
@@ -50,7 +50,7 @@ pub struct Template {
     puntos: Vec<egui::Pos2>,
     cerrado: i8,
     datos_cel: String,
-    datos_devolver: String,
+    datos_mandar: Option<Plantillas>,
     scalar: f32,
     text: String,
     tipes: String,
@@ -59,6 +59,8 @@ pub struct Template {
     alto_real: f32,
     celdas_edit: Vec<CeldaEdit>,
     siguiente_id: usize,
+    roi_x: f32,
+    roi_y: f32,
     pub items: Vec<String>,
     pub runtime: Runtime,
 }
@@ -97,9 +99,11 @@ pub struct Datos {
     colum: Vec<(String, Tipe)>,
 }
 
+#[allow(dead_code)]
 struct CeldaEdit {
     id: usize,
     columna: String,
+    tipe: Tipe,
     x: f32, y: f32,
     w: f32, h: f32,
 }
@@ -115,7 +119,7 @@ impl Template {
             puntos: Vec::new(),
             cerrado: 0,
             datos_cel: String::new(),
-            datos_devolver: String::new(),
+            datos_mandar: None,
             scalar: 1.0,
             text: String::new(),
             tipes: String::new(),
@@ -124,6 +128,8 @@ impl Template {
             alto_real: 0.0,
             celdas_edit: Vec::new(),
             siguiente_id: 0,
+            roi_x: 0.0,
+            roi_y: 0.0,
             runtime: Runtime::new().unwrap(),
         }
     }
@@ -133,21 +139,19 @@ impl Template {
         ui: &mut egui::Ui,
         datos: Vec<String>,
         cliente_tcp: &mut ClienteTcp,
-    ) -> serde_json::Result<Plantillas> {
+    ) -> bool {
         match self.pantalla {
             0 => self.lista_plan(ui, datos),
             1 => self.arch_fn(ui),
             2 => self.config_arch(ui, cliente_tcp),
-            3 => self.celdas_fn(ui),
+            3 => self.celdas_fn(ui, cliente_tcp),
             _ => {}
         }
 
-        if !self.datos_devolver.is_empty() {
-            serde_json::from_str(&self.datos_devolver)
+        if self.pantalla == 4 {
+            true
         } else {
-            Ok(Plantillas {
-                formatos: Vec::new(),
-            })
+            false
         }
     }
 
@@ -191,32 +195,32 @@ impl Template {
 
     fn arch_fn(&mut self, ui: &mut egui::Ui) {
         if self.cerrado != 5 {
-            ui.heading("Selecciona tu archivo");
+            if self.pre_arch.is_none() {
+                ui.heading("Selecciona tu archivo");
 
-            if ui.button("Buscar archivo").clicked() {
-                self.arch = FileDialog::new()
-                    .add_filter("imagen", &["png", "jpg", "jpeg"])
-                    .pick_file();
-                if let Some(ruta) = &self.arch {
-                    let bytes = std::fs::read(&ruta).unwrap();
-                    let image = image::load_from_memory(&bytes);
-                    let rgba = image.unwrap().to_rgba8();
-                    self.ancho_real = rgba.width() as f32;
-                    self.alto_real = rgba.height() as f32;
-                    let tamano = [rgba.width() as usize, rgba.height() as usize];
-                    let pixeles = rgba.as_flat_samples();
-                    let color_image =
-                        egui::ColorImage::from_rgba_unmultiplied(tamano, pixeles.as_slice());
-                    self.pre_arch = Some(ui.ctx().load_texture(
-                        "preview",
-                        color_image,
-                        egui::TextureOptions::default(),
-                    ));
-                    self.by_arch = Some(bytes);
+                if ui.button("Buscar archivo").clicked() {
+                    self.arch = FileDialog::new()
+                        .add_filter("imagen", &["png", "jpg", "jpeg"])
+                        .pick_file();
+                    if let Some(ruta) = &self.arch {
+                        let bytes = std::fs::read(&ruta).unwrap();
+                        let image = image::load_from_memory(&bytes);
+                        let rgba = image.unwrap().to_rgba8();
+                        self.ancho_real = rgba.width() as f32;
+                        self.alto_real = rgba.height() as f32;
+                        let tamano = [rgba.width() as usize, rgba.height() as usize];
+                        let pixeles = rgba.as_flat_samples();
+                        let color_image =
+                            egui::ColorImage::from_rgba_unmultiplied(tamano, pixeles.as_slice());
+                        self.pre_arch = Some(ui.ctx().load_texture(
+                            "preview",
+                            color_image,
+                            egui::TextureOptions::default(),
+                        ));
+                        self.by_arch = Some(bytes);
+                    }
                 }
             }
-
-            ui.add_space(20.0);
 
             if let Some(textura) = &self.pre_arch {
                 let max_dis = ui.available_width().min(ui.available_height());
@@ -224,7 +228,10 @@ impl Template {
                 let ancho_m = max_dis * self.scalar;
                 let alto_m = ancho_m * proporcion;
 
-                ui.label("Clic para agregar puntos. Doble clic para cerrar el perímetro.");
+                ui.label(egui::RichText::new(
+                    "Clic para agregar puntos. Clic derecho para cerrar el perímetro."
+                ).size(18.0)
+                );
 
                 ui.add(egui::Slider::new(&mut self.scalar, 0.2..=1.0));
 
@@ -240,26 +247,22 @@ impl Template {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if self.cerrado == 0 {
                             let relativo = pos - rect.min.to_vec2();
-                            let fraccion = egui::pos2(
-                                relativo.x / ancho_m,
-                                relativo.y / alto_m
-                            );
+                            let fraccion = egui::pos2(relativo.x / ancho_m, relativo.y / alto_m);
                             self.puntos.push(fraccion);
                         }
                     }
                 }
 
-                if response.double_clicked() && self.puntos.len() > 2 {
+                if response.secondary_clicked() && self.puntos.len() > 2 {
                     self.cerrado = 1;
                 }
 
                 let painter = ui.painter_at(rect);
 
-                let puntos_abs: Vec<egui::Pos2> = self.puntos.iter()
-                    .map(|p| egui::pos2(
-                        p.x * ancho_m,
-                        p.y * alto_m
-                    ) + rect.min.to_vec2())
+                let puntos_abs: Vec<egui::Pos2> = self
+                    .puntos
+                    .iter()
+                    .map(|p| egui::pos2(p.x * ancho_m, p.y * alto_m) + rect.min.to_vec2())
                     .collect();
 
                 if puntos_abs.len() > 1 {
@@ -270,8 +273,7 @@ impl Template {
                 }
 
                 if self.cerrado == 1 {
-                    if let (Some(&primero), Some(&ultimo)) =
-                        (puntos_abs.first(), puntos_abs.last())
+                    if let (Some(&primero), Some(&ultimo)) = (puntos_abs.first(), puntos_abs.last())
                     {
                         painter.line_segment(
                             [ultimo, primero],
@@ -282,19 +284,13 @@ impl Template {
 
                 for (i, p) in puntos_abs.iter().enumerate() {
                     let punto_id = ui.id().with(("Punto_drag", i));
-                    let rect_punto = egui::Rect::from_center_size(
-                        *p,
-                        egui::vec2(16.0, 16.0)
-                    );
+                    let rect_punto = egui::Rect::from_center_size(*p, egui::vec2(16.0, 16.0));
                     let response = ui.interact(rect_punto, punto_id, egui::Sense::drag());
 
                     if response.dragged() {
                         let nuevo_abs = *p + response.drag_delta();
                         let nuevo_rel = nuevo_abs - rect.min.to_vec2();
-                        self.puntos[i] = egui::pos2(
-                            nuevo_rel.x / ancho_m,
-                            nuevo_rel.y / alto_m,
-                        );
+                        self.puntos[i] = egui::pos2(nuevo_rel.x / ancho_m, nuevo_rel.y / alto_m);
                     }
 
                     painter.circle_filled(*p, 6.0, egui::Color32::YELLOW);
@@ -378,7 +374,6 @@ impl Template {
                 ui.add_space(5.0);
 
                 ui.horizontal(|ui| {
-
                     let anchob = 120.0;
                     let espizq2 = (ui.available_width() - anchob) / 2.0;
                     if espizq2 > 0.0 {
@@ -398,22 +393,30 @@ impl Template {
 
                 ui.add_space(10.0);
 
+                ui.label(egui::RichText::new("Ingrese el nombre de las cabeseras, separadas por coma")
+                    .size(20.5));
+
                 ui.add_sized(
                     [ancho, 20.0],
-                    egui::text_edit::TextEdit::singleline(&mut self.text)
+                    egui::text_edit::TextEdit::singleline(&mut self.text),
                 );
 
                 ui.add_space(3.0);
-                ui.label(egui::RichText::new(
-                    "Presione NUM, STR si el valor de arriba es numerico o texto")
-                    .size(25.0)
+                ui.label(
+                    egui::RichText::new(
+                        "Presione NUM o STR si la cabesera es numerico o texto de derecha a izquierda",
+                    )
+                    .size(25.0),
                 );
 
                 ui.add_space(10.0);
 
-                ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&self.tipes).size(20.0));
 
-                    let anchoa = 200.0;
+                ui.add_space(10.0);
+
+                ui.horizontal(|ui| {
+                    let anchoa = 400.0;
                     let espizq = (ui.available_width() - anchoa) / 2.0;
                     if espizq > 0.0 {
                         ui.add_space(espizq);
@@ -422,48 +425,32 @@ impl Template {
                     if ui
                         .add_sized(
                             [ancho, alto],
-                            egui::Button::new(
-                                egui::RichText::new(
-                                    "NUM",
-                                )
-                                    .size(tam),
-                            ),
+                            egui::Button::new(egui::RichText::new("NUM").size(tam)),
                         )
                         .clicked()
                     {
                         self.tipes.push_str("NUM, ");
                     }
-                    if ui.add_sized(
-                        [ancho, alto],
-                        egui::Button::new(
-                            egui::RichText::new(
-                                "STR",
-                            )
-                                .size(tam),
-                        ),
-                    )
+                    if ui
+                        .add_sized(
+                            [ancho, alto],
+                            egui::Button::new(egui::RichText::new("STR").size(tam)),
+                        )
                         .clicked()
                     {
                         self.tipes.push_str("STR, ");
                     }
                 });
 
-                if ui.add_sized(
-                    [ancho, alto],
-                    egui::Button::new(
-                        egui::RichText::new(
-                            "Reset",
-                        )
-                            .size(tam),
-                    ),
-                )
+                if ui
+                    .add_sized(
+                        [ancho + 40.0, alto],
+                        egui::Button::new(egui::RichText::new("Reset").size(tam - 5.0)),
+                    )
                     .clicked()
                 {
                     self.tipes.clear();
                 }
-
-                ui.add_space(10.0);
-                ui.label(&self.tipes);
             });
         });
 
@@ -481,9 +468,9 @@ impl Template {
                         .add_sized([100.0, 35.0], egui::Button::new("Sig."))
                         .clicked()
                     {
-                        eprintln!("puntos: {:?}", self.puntos);
-                        eprintln!("ancho_real={}, alto_real={}, min_x={}, min_y={}, ancho_en={}, alto_en={}",
-                                  self.ancho_real, self.alto_real, min_x, min_y, ancho_en, alto_en);
+                        // eprintln!("puntos: {:?}", self.puntos);
+                        // eprintln!("ancho_real={}, alto_real={}, min_x={}, min_y={}, ancho_en={}, alto_en={}",
+                        //           self.ancho_real, self.alto_real, min_x, min_y, ancho_en, alto_en);
 
                         let cor: Cor = Cor {
                             x: (min_x * self.ancho_real) as i32,
@@ -491,7 +478,8 @@ impl Template {
                             w: (ancho_en * self.ancho_real) as i32,
                             h: (alto_en * self.alto_real) as i32,
                         };
-                        eprintln!("cor = {:?}", cor);
+                        self.roi_x = cor.x as f32;
+                        self.roi_y = cor.y as f32;
 
                         if let Some(msj) = &self.by_arch {
                             let datos = Datos {
@@ -516,6 +504,25 @@ impl Template {
                                 .runtime
                                 .block_on(cliente_tcp.plan(&msj, &datos, 2))
                                 .unwrap();
+                            if let Ok(plantillas) =serde_json::from_str::<Plantillas>(&self.datos_cel) {
+                                self.celdas_edit.clear();
+                                for formato in &plantillas.formatos {
+                                    for cabesera in &formato.cabeseras {
+                                        for celda in &cabesera.celdas {
+                                            self.celdas_edit.push(CeldaEdit {
+                                                id: self.siguiente_id,
+                                                columna: cabesera.columna.clone(),
+                                                tipe: cabesera.tipo,
+                                                x: (celda.x as f32 + self.roi_x)/ self.ancho_real,
+                                                y: (celda.y as f32 + self.roi_y) / self.alto_real,
+                                                w: celda.w as f32 / self.ancho_real,
+                                                h: celda.h as f32 / self.alto_real,
+                                            });
+                                            self.siguiente_id += 1;
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         self.pantalla = 3
@@ -525,84 +532,147 @@ impl Template {
         });
     }
 
-    fn celdas_fn(&mut self, ui: &mut egui::Ui) {
-        if let Ok(plantillas) =serde_json::from_str::<Plantillas>(&self.datos_cel) {
-            self.celdas_edit.clear();
-            for formato in &plantillas.formatos {
-                for cabesera in &formato.cabeseras {
-                    for celda in &cabesera.celdas {
-                        self.celdas_edit.push(CeldaEdit {
-                            id: self.siguiente_id,
-                            columna: cabesera.columna.clone(),
-                            x: celda.x as f32 / self.ancho_real,
-                            y: celda.y as f32 / self.alto_real,
-                            w: celda.w as f32 / self.ancho_real,
-                            h: celda.h as f32 / self.alto_real,
-                        });
-                        self.siguiente_id += 1;
-                    }
-                }
+    fn celdas_fn(&mut self, ui: &mut egui::Ui, cliente_tcp: &mut ClienteTcp) {
+
+        ui.heading("Ajusta las celdas");
+
+        let Some(textura) = &self.pre_arch else {
+            return;
+        };
+
+        let max_dis = ui.available_width().min(ui.available_height());
+        let proporcion = self.alto_real / self.ancho_real;
+        let ancho_m = max_dis * self.scalar;
+        let alto_m = ancho_m * proporcion;
+
+        let response =
+            ui.add(egui::Image::new(textura).fit_to_exact_size(egui::vec2(ancho_m, alto_m)));
+        let rect = response.rect;
+        let painter = ui.painter_at(rect);
+
+        let mut id_elim: Option<usize> = None;
+
+        for celda in &mut self.celdas_edit {
+            let rect_celda = egui::Rect::from_min_size(
+                rect.min + egui::vec2(celda.x * ancho_m, celda.y * alto_m),
+                egui::vec2(celda.w * ancho_m, celda.h * alto_m),
+            );
+
+            let resp_mover = ui.interact(
+                rect_celda,
+                ui.id().with(("Celda_mover", celda.id)),
+                egui::Sense::click_and_drag(),
+            );
+            if resp_mover.dragged() {
+                celda.x += resp_mover.drag_delta().x / ancho_m;
+                celda.y += resp_mover.drag_delta().y / alto_m;
             }
 
-            ui.heading("Ajusta las celdas");
+            let manija_size = 10.0;
+            let manija_rect =
+                egui::Rect::from_center_size(rect_celda.max, egui::vec2(manija_size, manija_size));
+            let resp_manija = ui.interact(
+                manija_rect,
+                ui.id().with(("celda_resize", celda.id)),
+                egui::Sense::drag(),
+            );
+            if resp_manija.dragged() {
+                celda.w += resp_manija.drag_delta().x / ancho_m;
+                celda.h += resp_manija.drag_delta().y / alto_m;
+                celda.w = celda.w.max(0.01);
+                celda.h = celda.h.max(0.01);
+            }
 
-            let Some(textura) = &self.pre_arch else { return; };
+            painter.rect_stroke(
+                rect_celda,
+                0.0,
+                egui::Stroke::new(2.0, egui::Color32::LIGHT_GREEN),
+                egui::StrokeKind::Inside,
+            );
+            painter.rect_filled(manija_rect, 0.0, egui::Color32::LIGHT_GREEN);
 
-            let max_dis = ui.available_width().min(ui.available_height());
-            let proporcion = self.alto_real / self.ancho_real;
-            let ancho_m = max_dis * self.scalar;
-            let alto_m = ancho_m * proporcion;
-
-            let response = ui.add(egui::Image::new(textura).fit_to_exact_size(
-                egui::vec2(ancho_m, alto_m)
-            ));
-            let rect = response.rect;
-            let painter = ui.painter_at(rect);
-
-            let mut id_elim: Option<usize> = None;
-
-            for celda in &mut self.celdas_edit {
-                let rect_celda = egui::Rect::from_min_size(
-                    rect.min + egui::vec2(celda.x * ancho_m, celda.y * alto_m),
-                    egui::vec2(celda.w + ancho_m, celda.h * alto_m),
-                );
-
-                let resp_mover = ui.interact(
-                    rect_celda,
-                    ui.id().with(("Celda_mover", celda.id)),
-                    egui::Sense::click_and_drag(),
-                );
-                if resp_mover.dragged() {
-                    celda.x += resp_mover.drag_delta().x / ancho_m;
-                    celda.y += resp_mover.drag_delta().y / alto_m;
-                }
-
-                let manija_size = 10.0;
-                let manija_rect = egui::Rect::from_center_size(rect_celda.max, egui::vec2(manija_size, manija_size));
-                let resp_manija = ui.interact(
-                    manija_rect,
-                    ui.id().with(("celda_resize", celda.id)),
-                    egui::Sense::drag(),
-                );
-                if resp_manija.dragged() {
-                    celda.w += resp_manija.drag_delta().x / ancho_m;
-                    celda.h += resp_manija.drag_delta().y / alto_m;
-                    celda.w = celda.w.max(0.01);
-                    celda.h = celda.h.max(0.01);
-                }
-
-                painter.rect_stroke(
-                    rect_celda,
-                    0.0,
-                    egui::Stroke::new(2.0, egui::Color32::LIGHT_GREEN),
-                    egui::StrokeKind::Inside,
-                );
-                painter.rect_filled(manija_rect, 0.0, egui::Color32::LIGHT_GREEN);
-
-                if resp_mover.secondary_clicked() {
-                    id_eliminar = Some(celda.id);
-                }
+            if resp_mover.secondary_clicked() {
+                id_elim = Some(celda.id);
             }
         }
+
+        if let Some(id) = id_elim {
+            self.celdas_edit.retain(|c| c.id != id);
+        }
+
+        ui.add_space(10.0);
+        if ui.button("+ Agregar celda").clicked() {
+            self.celdas_edit.push(CeldaEdit {
+                id: self.siguiente_id,
+                columna: "nueva".to_string(),
+                tipe: Tipe::Str,
+                x: 0.4, y: 0.4,
+                w: 0.1, h: 0.05,
+            });
+            self.siguiente_id += 1
+        }
+        ui.label(
+            "Click derecho sobre una celda para eliminarla.\
+             Arrastra de la esqina para cambiar el tamano",
+        );
+
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+            // Fila inferior de botones
+            ui.horizontal(|ui| {
+                if ui
+                    .add_sized([100.0, 35.0], egui::Button::new("Atrás"))
+                    .clicked()
+                {
+                    self.pantalla = 0;
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add_sized([100.0, 35.0], egui::Button::new("Terminar"))
+                        .clicked()
+                    {
+                        use std::collections::HashMap;
+
+                        let mut por_columna: HashMap<String, (Tipe, Vec<Celda>)> = HashMap::new();
+
+                        for c in &self.celdas_edit {
+                            let celda_real = Celda {
+                                x: (c.x * self.ancho_real) as i32,
+                                y: (c.y * self.alto_real) as i32,
+                                w: (c.w * self.ancho_real) as i32,
+                                h: (c.h * self.alto_real) as i32,
+                            };
+                            por_columna
+                                .entry(c.columna.clone())
+                                .or_insert_with(|| (c.tipe, Vec::new()))
+                                .1
+                                .push(celda_real);
+                        }
+
+                        let cabeseras: Vec<Cabesera> = por_columna
+                            .into_iter()
+                            .map(|(nombre, (tipo, celdas))| Cabesera {
+                                columna: nombre,
+                                tipo,
+                                celdas,
+                            })
+                            .collect();
+
+                        self.datos_mandar = Some(Plantillas {
+                            formatos: vec![Formato {
+                                name: "x".to_string(),
+                                cabeseras,
+                            }],
+                        });
+
+                        if let Some(plantilla) = &self.datos_mandar {
+                            self.runtime.block_on(cliente_tcp
+                                .plan_final(&plantilla, 4)).unwrap();
+                        }
+                        self.pantalla = 4;
+                    }
+                });
+            });
+        });
     }
 }
