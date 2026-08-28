@@ -1,5 +1,5 @@
 # UniCont
-<<<<<<< HEAD
+=HEAD
 sistema de contabilidad
 =======
 sistema de contabilidad
