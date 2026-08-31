@@ -30,7 +30,23 @@ pub async fn crear_conect() -> Result<Connection> {
     Ok(conexion)
 }
 
-// 2. Insertar usuario asíncronamente
+pub async fn create_conect_for() -> Result<Connection> {
+    let conexion = Connection::open("formats.db").await?;
+
+    conexion.call(|conn| {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS formats (
+                owner TEXT NOT NULL,
+                name TEXT NOT NULL,
+            )",
+            (),
+        )?;
+        Ok(())
+    }).await?;
+
+    Ok(conexion)
+}
+
 pub async fn meter_user(user: User, connection: &Connection) -> Result<()> {
     connection.call(move |conn| {
         conn.execute(
@@ -41,7 +57,25 @@ pub async fn meter_user(user: User, connection: &Connection) -> Result<()> {
     }).await
 }
 
-// 3. Verificar / obtener usuario
+pub async fn meter_format(user: String, name: String, inde: u8, connection: &Connection) -> Result<()> {
+    connection.call(move |conn| {
+        conn.execute(
+            "INSERT INTO formats (owner, name, inde) VALUES (?1, ?2, ?3)",
+            (&user ,&name, &inde),
+        )?;
+        Ok(())
+    }).await
+}
+
+pub async fn list_formats(connection: &Connection, user: String, ) -> Result<Vec<String>> {
+    connection.call(move |conn| {
+        let mut stmt = conn.prepare("SELECT name FROM formats WHERE owner = ?1")?;
+        let nombres = stmt.query_map([&user], |fila| fila.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(nombres)
+    }).await
+}
+
 pub async fn user_ver_con(connection: &Connection, name: String, pass: String, tipe: u8) -> Result<UserRe> {
     connection.call(move |conn| {
         let mut stmt = conn.prepare(

@@ -127,12 +127,12 @@ impl eframe::App for Miapp {
                     let tam = (ui.available_width() / 18.0).clamp(10.0, 64.0);
 
                     ui.add_space(60.0);
-                    ui.heading("Selecciona tu archivo");
+                    ui.heading("Selecciona tu archivo con informacion");
                     ui.add_space(20.0);
 
                     if ui.button("Buscar archivo").clicked() {
                         self.arch_selec = FileDialog::new()
-                            .add_filter("aceptado", &["png", "jpg", "jpeg", "pdf"])
+                            .add_filter("aceptado", &["png", "jpg", "jpeg"])
                             .pick_file();
                         if let Some(ruta) = &self.arch_selec {
                             let bytes = std::fs::read(&ruta).unwrap();

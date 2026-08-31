@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use tract_onnx::prelude::*;
-use crate::Datos;
-use crate::Color;
+use crate::{Datos, Color, Tipe};
 
 impl Color {
     fn rango(&self) -> (Scalar, Scalar) {
@@ -44,28 +43,27 @@ const CLASES: [&str; 37] = [
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Celda {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Columna {
-    columna: String,
-    tipo: String,
-    celdas: Vec<Celda>,
+    pub columna: String,
+    pub tipo: Tipe,
+    pub celdas: Vec<Celda>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Formato {
-    name: String,
-    cabeseras: Vec<Columna>,
+    pub cabeseras: Vec<Columna>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct JsonFinal {
-    formatos: Vec<Formato>,
+    pub formatos: HashMap<String, Formato>,
 }
 
 pub fn detectar(
@@ -73,11 +71,11 @@ pub fn detectar(
     colums: usize,
     datos: &Datos,
     names_colums: &[&str],
-    tipes_colums: &[&str],
+    tipes_colums: &[Tipe],
 ) -> opencv::Result<String> {
     let imagen_or = imgcodecs::imdecode(&bytes, imgcodecs::IMREAD_COLOR)?;
     if imagen_or.empty() {
-        eprintln!("No se pudo cargar la imagen de la plantilla.");
+        // eprintln!("No se pudo cargar la imagen de la plantilla.");
         return Ok(String::new());
     }
 
@@ -133,14 +131,14 @@ pub fn detectar(
         Point::new(0, 0),
     )?;
 
-    eprintln!("Total de contornos: {}", contornos.len());
-    for (i, c) in contornos.iter().enumerate() {
-        let rect = imgproc::bounding_rect(&c)?;
-        eprintln!(
-            "Contorno#{}: x={}, y={}, w={}, h={}",
-            i, rect.x, rect.y, rect.width, rect.height
-        );
-    }
+    // eprintln!("Total de contornos: {}", contornos.len());
+    // for (i, c) in contornos.iter().enumerate() {
+    //     let rect = imgproc::bounding_rect(&c)?;
+    //     eprintln!(
+    //         "Contorno#{}: x={}, y={}, w={}, h={}",
+    //         i, rect.x, rect.y, rect.width, rect.height
+    //     );
+    // }
 
     let mut celdas_detectadas = Vec::new();
 
@@ -210,14 +208,14 @@ pub fn detectar(
         .flatten()
         .collect();
 
-    eprintln!("--- Encabezado reconstruido ---");
-    for (i, c) in celdas_cabe.iter().enumerate() {
-        eprintln!("Cabecera{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
-    }
-    eprintln!("--- Celdas de datos ---");
-    for (i, c) in celdas_datos.iter().enumerate() {
-        eprintln!("Celda{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
-    }
+    // eprintln!("--- Encabezado reconstruido ---");
+    // for (i, c) in celdas_cabe.iter().enumerate() {
+    //     eprintln!("Cabecera{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
+    // }
+    // eprintln!("--- Celdas de datos ---");
+    // for (i, c) in celdas_datos.iter().enumerate() {
+    //     eprintln!("Celda{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
+    // }
 
     let mut cabeseras = Vec::new();
 
@@ -233,16 +231,19 @@ pub fn detectar(
 
         cabeseras.push(Columna {
             columna: names_colums[i].to_string(),
-            tipo: tipes_colums[i].to_string(),
+            tipo: tipes_colums[i],
             celdas: cel_in_colum,
         });
     }
 
+    let mut formatos = HashMap::new();
+
+    formatos.insert(datos.name.clone(), Formato {
+        cabeseras
+    });
+
     let json_final = JsonFinal {
-        formatos: vec![Formato {
-            name: "x".to_string(),
-            cabeseras,
-        }],
+        formatos
     };
 
     let contenido = serde_json::to_string_pretty(&json_final).expect("error al serializar el json");
@@ -251,7 +252,7 @@ pub fn detectar(
 }
 
 pub fn guardar_json_usuario(
-    name_user: &str,
+    name_user: &String,
     contenido: JsonFinal,
 ) -> opencv::Result<()> {
 
@@ -264,43 +265,43 @@ pub fn guardar_json_usuario(
     Ok(())
 }
 
-pub fn recortes(
-    bytes: &[u8],
-    ruta_json: &str
-) -> opencv::Result<(HashMap<String, Vec<Mat>>, HashMap<String, String>)> {
-    let contenido = fs::read_to_string(ruta_json).expect("no se pudo leer el json");
-    let datos: JsonFinal = serde_json::from_str(&contenido).expect("json invalido");
-
-    let imagen = imgcodecs::imdecode(&bytes, imgcodecs::IMREAD_COLOR)?;
-    if imagen.empty() {
-        eprintln!("Error: no se pudo cargar la imagen");
-        return Ok((HashMap::new(), HashMap::new()));
-    }
-
-    let formato = &datos.formatos[0];
-
-    let mut rec_of_colum: HashMap<String, Vec<Mat>> = HashMap::new();
-
-    for cabe in &formato.cabeseras {
-        let mut lista = Vec::new();
-
-        for celda in &cabe.celdas {
-            let rect = Rect::new(celda.x, celda.y, celda.w, celda.h);
-            let vista = Mat::roi(&imagen, rect)?;
-            let recorte: Mat = vista.clone_pointee();
-            lista.push(recorte);
-        }
-
-        rec_of_colum.insert(cabe.columna.clone(), lista);
-    }
-
-    let mut tipos = HashMap::new();
-    for cabe in &formato.cabeseras {
-        tipos.insert(cabe.columna.clone(), cabe.tipo.clone());
-    }
-
-    Ok((rec_of_colum, tipos))
-}
+// pub fn recortes(
+//     bytes: &[u8],
+//     ruta_json: &str
+// ) -> opencv::Result<(HashMap<String, Vec<Mat>>, HashMap<String, Tipe>)> {
+//     let contenido = fs::read_to_string(ruta_json).expect("no se pudo leer el json");
+//     let datos: JsonFinal = serde_json::from_str(&contenido).expect("json invalido");
+//
+//     let imagen = imgcodecs::imdecode(&bytes, imgcodecs::IMREAD_COLOR)?;
+//     if imagen.empty() {
+//         eprintln!("Error: no se pudo cargar la imagen");
+//         return Ok((HashMap::new(), HashMap::new()));
+//     }
+//
+//     let formato = &datos.formatos[0];
+//
+//     let mut rec_of_colum: HashMap<String, Vec<Mat>> = HashMap::new();
+//
+//     for cabe in &formato.cabeseras {
+//         let mut lista = Vec::new();
+//
+//         for celda in &cabe.celdas {
+//             let rect = Rect::new(celda.x, celda.y, celda.w, celda.h);
+//             let vista = Mat::roi(&imagen, rect)?;
+//             let recorte: Mat = vista.clone_pointee();
+//             lista.push(recorte);
+//         }
+//
+//         rec_of_colum.insert(cabe.columna.clone(), lista);
+//     }
+//
+//     let mut tipos = HashMap::new();
+//     for cabe in &formato.cabeseras {
+//         tipos.insert(cabe.columna.clone(), cabe.tipo.clone());
+//     }
+//
+//     Ok((rec_of_colum, tipos))
+// }
 
 type ModeloOnnx = TypedRunnableModel<TypedModel>;
 

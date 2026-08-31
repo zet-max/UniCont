@@ -22,8 +22,10 @@ enum Color {
 }
 
 #[derive(PartialEq, Copy, Clone, Serialize, Deserialize, Debug)]
-enum Tipe {
+pub enum Tipe {
+    #[serde(rename = "NUM")]
     Num,
+    #[serde(rename = "STR")]
     Str,
 }
 
@@ -39,6 +41,7 @@ struct Cor {
 pub struct Datos {
     color_table: Color,
     perimeter: Cor,
+    name: String,
     colums: usize,
     colum: Vec<(String, Tipe)>,
 }
@@ -65,19 +68,24 @@ async fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:12345").await?;
     let aceptor = cargar_acceptor();
 
-    let conexion = crear_conect().await.expect("Error al abrir DB");
+    let conexion = crear_conect().await
+        .expect("Error al abrir DB users");
+
+    let conexion_for = create_conect_for().await
+        .expect("Error al abrir DB formats");
 
     loop {
         let (socket, addr) = listener.accept().await?;
         let aceceptor = aceptor.clone();
         let conexion = conexion.clone();
+        let conexion_for = conexion_for.clone();
 
         println!("Nuevo cliente: {}", addr);
 
         tokio::spawn(async move {
             match aceceptor.accept(socket).await {
                 Ok(socket_tls) => {
-                    if let Err(e) = client(socket_tls, conexion).await {
+                    if let Err(e) = client(socket_tls, conexion, conexion_for).await {
                         eprintln!("Error con {}: {}", addr, e);
                     }
                 }
@@ -95,9 +103,11 @@ async fn main() -> std::io::Result<()> {
 async fn client(
     mut socket: tokio_rustls::server::TlsStream<TcpStream>,
     conexion: tokio_rusqlite::Connection,
+    conexion_for: tokio_rusqlite::Connection,
 ) -> std::io::Result<()> {
+    let mut user: String = String::new();
+    let mut indice: usize = 0;
     loop {
-        let mut user: &str = "";
 
         let mut tipe_buf = [0u8; 1];
         match socket.read_exact(&mut tipe_buf).await {
@@ -126,12 +136,13 @@ async fn client(
             socket.read_exact(&mut pass_buf).await?;
 
             let user1 = &String::from_utf8_lossy(&user_buf);
-            user = &user1;
+            user = user1.to_string();
+
             let pass = &String::from_utf8_lossy(&pass_buf);
 
             let resultado = user_ver_con(
                 &conexion,
-                user.to_string(),
+                user1.to_string(),
                 pass.to_string(),
                 1,
             ).await;
@@ -158,7 +169,11 @@ async fn client(
 
             socket.write_all(&[byte]).await?;
 
-            continue;
+            let formats = list_formats(&conexion_for, user);
+
+            // println!("Has iniciado correctamente sesion: {}", user);
+
+            continue
         }
         else if tipo == 2 {
             let mut log_bytes = [0u8; 4];
@@ -180,19 +195,13 @@ async fn client(
                 bincode::config::standard(),
             ).unwrap();
 
-            let (name_co, tipe_co): (Vec<String>, Vec<String>) = datos.colum
+            let (name_co, tipes): (Vec<String>, Vec<Tipe>) = datos.colum
                 .iter()
-                .map(|(name, tipo)| {
-                    let tipo_str = match tipo {
-                        Tipe::Num => "NUM".to_string(),
-                        Tipe::Str => "STR".to_string(),
-                    };
-                    (name.clone(), tipo_str)
-                }).unzip();
+                .map(|(name, tipo)| (name.clone(), *tipo))
+                .unzip();
             let names: Vec<&str> = name_co.iter().map(|s| s.as_str()).collect();
-            let tipos_str: Vec<&str> = tipe_co.iter().map(|s| s.as_str()).collect();
 
-            let text = match detectar(&img, datos.colums, &datos, &names, &tipos_str) {
+            let text = match detectar(&img, datos.colums, &datos, &names, &tipes) {
                 Ok(res) => res.into_bytes(),
                 Err(e) => {
                     eprintln!("Error en OCR: {}", e);
@@ -204,9 +213,7 @@ async fn client(
             socket.write_all(&lene).await?;
             socket.write_all(&text).await?;
 
-            println!("Has iniciado correctamente sesion: {}", user);
-
-            continue;
+            continue
         }
         else if tipo == 3 {
             let mut len_buf = [0u8; 1];
@@ -235,6 +242,8 @@ async fn client(
             let byte = 1u8;
 
             socket.write_all(&[byte]).await?;
+
+            continue
         }
 
         else if tipo == 4 {
@@ -252,23 +261,36 @@ async fn client(
                 bincode::config::standard(),
             ).unwrap();
 
-            guardar_json_usuario(user, contenido).unwrap();
+            guardar_json_usuario(&user, contenido).unwrap();
+
+            continue
         }
 
-        else if tipo == 5 { println!("Es un archivo") }
-        else if tipo == 6 { println!("Es una correccion") }
+        else if tipo == 5 {
+
+            let mut len_buf = [0u8; 2];
+            socket.read_exact(&mut len_buf).await?;
+            let len_name = u16::from_be_bytes(len_buf) as usize;
+
+            let mut name_buf = vec![0u8; len_name];
+            socket.read_exact(&mut name_buf).await?;
+
+            let name = String::from_utf8_lossy(&name_buf);
+
+            let path = format!("{}.json", user);
+
+            let arch = std::fs::read_to_string(&path).unwrap();
+            let datos: JsonFinal = serde_json::from_str(&arch).unwrap();
+
+            let indice_a = datos.formatos.iter()
+                .position(|formato| formato.name == name);
+
+            if let Some(i) = indice_a {
+                indice = i;
+            }
+        }
+
         else { println!("No se que es esto: {}", tipo) }
-
-        let mut log_bytes = [0u8; 4];
-        socket.read_exact(&mut log_bytes).await?;
-
-        let longitud = u32::from_be_bytes(log_bytes) as usize;
-        println!("Esperando {} bytes", longitud);
-
-        let mut msj_buf = vec![0u8; longitud];
-        socket.read_exact(&mut msj_buf).await?;
-
-        println!("ya llego el mensaje");
     }
 
     Ok(())

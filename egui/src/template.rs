@@ -53,6 +53,8 @@ pub struct Template {
     datos_mandar: Option<Plantillas>,
     scalar: f32,
     text: String,
+    for_text: String,
+    filas: Vec<FilaTabla>,
     tipes: String,
     color: Color,
     ancho_real: f32,
@@ -95,6 +97,7 @@ pub struct Plantillas {
 pub struct Datos {
     color_table: Color,
     perimeter: Cor,
+    name: String,
     colums: usize,
     colum: Vec<(String, Tipe)>,
 }
@@ -106,6 +109,11 @@ struct CeldaEdit {
     tipe: Tipe,
     x: f32, y: f32,
     w: f32, h: f32,
+}
+
+pub struct FilaTabla {
+    texto: String,
+    accion: u8,
 }
 
 impl Template {
@@ -122,6 +130,8 @@ impl Template {
             datos_mandar: None,
             scalar: 1.0,
             text: String::new(),
+            for_text: String::new(),
+            filas: Vec::new(),
             tipes: String::new(),
             color: Color::Black,
             ancho_real: 0.0,
@@ -137,11 +147,11 @@ impl Template {
     pub fn main(
         &mut self,
         ui: &mut egui::Ui,
-        datos: Vec<String>,
+        datos: Vec<FilaTabla>,
         cliente_tcp: &mut ClienteTcp,
     ) -> bool {
         match self.pantalla {
-            0 => self.lista_plan(ui, datos),
+            0 => self.lista_plan(ui, datos, cliente_tcp),
             1 => self.arch_fn(ui),
             2 => self.config_arch(ui, cliente_tcp),
             3 => self.celdas_fn(ui, cliente_tcp),
@@ -155,11 +165,12 @@ impl Template {
         }
     }
 
-    fn lista_plan(&mut self, ui: &mut egui::Ui, datos: Vec<String>) {
+    fn lista_plan(&mut self, ui: &mut egui::Ui, datos: Vec<FilaTabla>, cliente: &mut ClienteTcp) {
         ui.label(egui::RichText::new("Seleccione la plantilla correspondiente").size(20.0));
 
-        self.items = datos;
+        self.filas = datos;
         let mut a_eliminar: Option<usize> = None;
+        let mut acction: Option<usize> = None;
 
         TableBuilder::new(ui)
             .id_salt("tabla_items")
@@ -167,18 +178,39 @@ impl Template {
             .column(Column::remainder())
             .column(Column::auto())
             .body(|body| {
-                body.rows(24.0, self.items.len(), |mut row| {
+                body.rows(24.0, self.filas.len(), |mut row| {
                     let i = row.index();
+
                     row.col(|ui| {
-                        ui.label(&self.items[i]);
+
+                        if ui.add(egui::Button::new(&self.filas[i].texto)
+                            .frame(false)).clicked()
+                        {
+                            acction = Some(i);
+                        }
+
                     });
+
                     row.col(|ui| {
+
                         if ui.button("X").clicked() {
                             a_eliminar = Some(i);
                         }
+
                     });
                 });
             });
+
+        if let Some(i) = acction {
+            let accion = self.filas[i].accion;
+            let name = &self.filas[i].texto;
+
+            self.runtime.block_on(
+                cliente.user(name.as_bytes(), &[accion], 5)
+            ).unwrap();
+
+            self.pantalla = 4;
+        }
 
         if let Some(i) = a_eliminar {
             self.items.remove(i);
@@ -393,6 +425,16 @@ impl Template {
 
                 ui.add_space(10.0);
 
+                ui.label(egui::RichText::new("Ingrese el nombre de el formato")
+                    .size(20.5));
+
+                ui.add_sized(
+                    [ancho, 20.0],
+                    egui::text_edit::TextEdit::singleline(&mut self.for_text),
+                );
+
+                ui.add_space(10.0);
+
                 ui.label(egui::RichText::new("Ingrese el nombre de las cabeseras, separadas por coma")
                     .size(20.5));
 
@@ -485,6 +527,7 @@ impl Template {
                             let datos = Datos {
                                 color_table: self.color,
                                 perimeter: cor,
+                                name: self.for_text.clone(),
                                 colums: self.text.split(",").count(),
                                 colum: self
                                     .text
