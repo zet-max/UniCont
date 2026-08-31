@@ -3,3 +3,6 @@
 3. poder sacar el formato correcto segun el formato seleccionado.
 
 De momento es todo, solo hay que solucionar el problema en server.
+
+
+comando sierto: git pull origin zet-max --rebase
