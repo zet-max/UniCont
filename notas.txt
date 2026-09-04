@@ -1,8 +1,6 @@
-1. Saber como enviar la lista de formatos.
-2. crear la option de eliminar en la DB.
-3. poder sacar el formato correcto segun el formato seleccionado.
-
-De momento es todo, solo hay que solucionar el problema en server.
+1. poder sacar el formato correcto segun el formato seleccionado.
+2. saber porque no se puede envia los datos del server de detectar.
+3. regresar para seleccionar el formato correcto.
 
 
 comando sierto: git pull origin zet-max --rebase

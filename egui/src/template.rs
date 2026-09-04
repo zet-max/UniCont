@@ -54,7 +54,7 @@ pub struct Template {
     scalar: f32,
     text: String,
     for_text: String,
-    filas: Vec<FilaTabla>,
+    filas: Vec<String>,
     tipes: String,
     color: Color,
     ancho_real: f32,
@@ -111,11 +111,6 @@ struct CeldaEdit {
     w: f32, h: f32,
 }
 
-pub struct FilaTabla {
-    texto: String,
-    accion: u8,
-}
-
 impl Template {
     pub fn new() -> Self {
         Self {
@@ -147,7 +142,7 @@ impl Template {
     pub fn main(
         &mut self,
         ui: &mut egui::Ui,
-        datos: Vec<FilaTabla>,
+        datos: Vec<String>,
         cliente_tcp: &mut ClienteTcp,
     ) -> bool {
         match self.pantalla {
@@ -165,7 +160,7 @@ impl Template {
         }
     }
 
-    fn lista_plan(&mut self, ui: &mut egui::Ui, datos: Vec<FilaTabla>, cliente: &mut ClienteTcp) {
+    fn lista_plan(&mut self, ui: &mut egui::Ui, datos: Vec<String>, cliente: &mut ClienteTcp) {
         ui.label(egui::RichText::new("Seleccione la plantilla correspondiente").size(20.0));
 
         self.filas = datos;
@@ -183,7 +178,7 @@ impl Template {
 
                     row.col(|ui| {
 
-                        if ui.add(egui::Button::new(&self.filas[i].texto)
+                        if ui.add(egui::Button::new(&self.filas[i])
                             .frame(false)).clicked()
                         {
                             acction = Some(i);
@@ -202,11 +197,10 @@ impl Template {
             });
 
         if let Some(i) = acction {
-            let accion = self.filas[i].accion;
-            let name = &self.filas[i].texto;
+            let name = &self.filas[i];
 
             self.runtime.block_on(
-                cliente.user(name.as_bytes(), &[accion], 5)
+                cliente.enviar(name.as_bytes(), 5)
             ).unwrap();
 
             self.pantalla = 4;

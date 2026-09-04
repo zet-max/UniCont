@@ -37,7 +37,7 @@ pub async fn create_conect_for() -> Result<Connection> {
         conn.execute(
             "CREATE TABLE IF NOT EXISTS formats (
                 owner TEXT NOT NULL,
-                name TEXT NOT NULL,
+                name TEXT NOT NULL
             )",
             (),
         )?;
@@ -67,12 +67,25 @@ pub async fn meter_format(user: String, name: String, inde: u8, connection: &Con
     }).await
 }
 
-pub async fn list_formats(connection: &Connection, user: String, ) -> Result<Vec<String>> {
+pub async fn list_formats(connection: &Connection, user: String) -> Result<Vec<String>> {
     connection.call(move |conn| {
         let mut stmt = conn.prepare("SELECT name FROM formats WHERE owner = ?1")?;
         let nombres = stmt.query_map([&user], |fila| fila.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(nombres)
+    }).await
+}
+
+pub async fn elim_format(connection: &Connection, name: String, user: String) -> Result<()> {
+    let user = user.to_string();
+    let name = name.to_string();
+
+    connection.call(move |conn| {
+        conn.execute(
+            "DELETE FROM formats WHERE user = ?1 AND name = ?2",
+            (&user, &name),
+        )?;
+        Ok(())
     }).await
 }
 

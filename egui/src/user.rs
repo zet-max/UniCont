@@ -20,8 +20,9 @@ impl User {
         }
     }
 
-    pub fn main(&mut self, ui: &mut egui::Ui, clien: &mut ClienteTcp) -> bool {
+    pub fn main(&mut self, ui: &mut egui::Ui, clien: &mut ClienteTcp) -> (bool, Vec<String>) {
         let mut enviar = false;
+        let mut dato = Vec::new();
         let modo;
 
         if self.pantalla == 0 {
@@ -41,13 +42,14 @@ impl User {
 
             ui.add_space(20.0);
             if ui.button("Iniciar sesion").clicked() {
-                self.runtime
+                dato = self.runtime
                     .block_on(clien.user(self.user.as_bytes(), self.password.as_bytes(), 1))
-                    .unwrap();
+                    .unwrap()
+                    .1;
                 enviar = true;
             }
 
-            return enviar
+            return (enviar, dato)
         } else if self.pantalla == 1 {
             ui.heading("Registrarse");
             ui.add_space(20.0);
@@ -61,7 +63,7 @@ impl User {
             ui.add_space(20.0);
             if ui.button("Registrarse").clicked() {
                 modo = self.runtime
-                    .block_on(clien.user(self.user.as_bytes(), self.password.as_bytes(), 3))
+                    .block_on(clien.etc(self.user.as_bytes(), self.password.as_bytes(), 3))
                     .unwrap();
                 if modo {
                     self.pantalla = 0;
@@ -70,6 +72,6 @@ impl User {
                 self.password.clear();
             }
         }
-        enviar
+        (enviar, dato)
     }
 }

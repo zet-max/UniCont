@@ -5,6 +5,7 @@ use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
 use std::io::BufReader;
 use std::fs::File;
+use std::net::SocketAddr;
 use serde::{Deserialize, Serialize};
 use qlite::*;
 
@@ -75,7 +76,7 @@ async fn main() -> std::io::Result<()> {
         .expect("Error al abrir DB formats");
 
     loop {
-        let (socket, addr) = listener.accept().await?;
+        let (socket, addr): (TcpStream, SocketAddr) = listener.accept().await?;
         let aceceptor = aceptor.clone();
         let conexion = conexion.clone();
         let conexion_for = conexion_for.clone();
@@ -169,9 +170,17 @@ async fn client(
 
             socket.write_all(&[byte]).await?;
 
-            let formats = list_formats(&conexion_for, user);
+            let nombres = list_formats(&conexion_for, user.clone()).await.unwrap_or_default();
 
-            // println!("Has iniciado correctamente sesion: {}", user);
+            let datos = bincode::serde::encode_to_vec(
+                nombres,
+                bincode::config::standard()
+            ).unwrap();
+
+            let len = (datos.len() as u32).to_be_bytes();
+
+            socket.write_all(&len).await?;
+            socket.write_all(&datos).await?;
 
             continue
         }
@@ -215,6 +224,7 @@ async fn client(
 
             continue
         }
+
         else if tipo == 3 {
             let mut len_buf = [0u8; 1];
             socket.read_exact(&mut len_buf).await?;
@@ -277,16 +287,17 @@ async fn client(
 
             let name = String::from_utf8_lossy(&name_buf);
 
-            let path = format!("{}.json", user);
+            let path = format!("{}.json", user.clone());
 
-            let arch = std::fs::read_to_string(&path).unwrap();
-            let datos: JsonFinal = serde_json::from_str(&arch).unwrap();
+            let arch = std::fs::read_to_string(&path)?;
+            let datos: JsonFinal = serde_json::from_str(&arch)?;
 
             let indice_a = datos.formatos.iter()
-                .position(|formato| formato.name == name);
+                .position(|formato| formato.0 == &name);
 
             if let Some(i) = indice_a {
                 indice = i;
+                eprintln!("el indice es: {}", indice);
             }
         }
 

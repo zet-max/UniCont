@@ -31,6 +31,7 @@ struct Miapp {
     clien: ClienteTcp,
     runtime: Runtime,
     user: User,
+    datos: Vec<String>,
     template: Template,
 }
 
@@ -49,6 +50,7 @@ impl Default for Miapp {
             clien: clien,
             runtime: runtame,
             user: User::new(),
+            datos: Vec::new(),
             template: Template::new(),
         }
     }
@@ -69,7 +71,9 @@ impl eframe::App for Miapp {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 if self.botun == 0 {
-                    if self.user.main(ui, &mut self.clien) {
+                    let valores = self.user.main(ui, &mut self.clien);
+                    if valores.0 {
+                        self.datos = valores.1;
                         self.botun = 1
                     }
                 }
@@ -116,7 +120,7 @@ impl eframe::App for Miapp {
                 }
 
                 if self.botun == 2 {
-                    if self.template.main(ui, Vec::new(), &mut self.clien) {
+                    if self.template.main(ui, self.datos.clone(), &mut self.clien) {
                         self.botun = 3;
                     }
                 }

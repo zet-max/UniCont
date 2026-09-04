@@ -32,7 +32,13 @@ impl ClienteTcp {
         Ok(Self { stream })
     }
 
-    pub async fn user(&mut self, user: &[u8], password: &[u8], tipo: u8) -> std::io::Result<bool> {
+    pub async fn user(
+        &mut self,
+        user: &[u8],
+        password: &[u8],
+        tipo: u8
+    ) -> std::io::Result<(bool, Vec<String>)> {
+
         let len1 = user.len() as u8;
         let len2 = password.len() as u8;
 
@@ -46,8 +52,20 @@ impl ClienteTcp {
 
         self.stream.read_exact(&mut buf_bool).await?;
 
+        let mut len_buf = [0u8; 4];
+        self.stream.read_exact(&mut len_buf).await?;
+        let len = u32::from_be_bytes(len_buf) as usize;
+
+        let mut datos_buf  = vec![0u8; len];
+        self.stream.read_exact(&mut datos_buf).await?;
+
+        let (nombre, _): (Vec<String>, usize) = bincode::serde::decode_from_slice(
+            &datos_buf,
+            bincode::config::standard(),
+        ).unwrap();
+
         let mi_bool: bool = buf_bool[0] != 0;
-        Ok(mi_bool)
+        Ok((mi_bool, nombre))
     }
 
     pub async fn plan(
@@ -96,13 +114,31 @@ impl ClienteTcp {
     }
 
     pub async fn enviar(&mut self, mensaje: &[u8], tipo: u8) -> std::io::Result<()> {
-        let len1 = mensaje.len() as u8;
+        let len1 = (mensaje.len() as u32).to_be_bytes();
 
         self.stream.write_all(&[tipo]).await?;
-        self.stream.write_all(&[len1]).await?;
+        self.stream.write_all(&len1).await?;
         self.stream.write_all(&mensaje).await?;
         self.stream.flush().await?;
 
         Ok(())
+    }
+
+    pub async fn etc(&mut self, uno: &[u8], dos: &[u8], tipo: u8) -> std::io::Result<bool> {
+        let len1 = (uno.len() as u32).to_be_bytes();
+        let len2 = (dos.len() as u32).to_be_bytes();
+
+        self.stream.write_all(&[tipo]).await?;
+        self.stream.write_all(&len1).await?;
+        self.stream.write_all(&uno).await?;
+        self.stream.write_all(&len2).await?;
+        self.stream.write_all(&dos).await?;
+
+        let mut buf_bool = [0u8; 1];
+
+        self.stream.read_exact(&mut buf_bool).await?;
+
+        let mi_bool: bool = buf_bool[0] != 0;
+        Ok(mi_bool)
     }
 }
