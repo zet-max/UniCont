@@ -42,14 +42,15 @@ impl User {
 
             ui.add_space(20.0);
             if ui.button("Iniciar sesion").clicked() {
-                dato = self.runtime
+                let datos = self.runtime
                     .block_on(clien.user(self.user.as_bytes(), self.password.as_bytes(), 1))
-                    .unwrap()
-                    .1;
-                enviar = true;
-            }
+                    .unwrap();
 
-            return (enviar, dato)
+                if datos.0 {
+                    enviar = true;
+                    dato = datos.1;
+                }
+            }
         } else if self.pantalla == 1 {
             ui.heading("Registrarse");
             ui.add_space(20.0);
@@ -72,6 +73,11 @@ impl User {
                 self.password.clear();
             }
         }
-        (enviar, dato)
+
+        if enviar {
+            (enviar, dato)
+        } else {
+            (false, Vec::new())
+        }
     }
 }

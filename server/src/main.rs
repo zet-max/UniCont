@@ -107,7 +107,7 @@ async fn client(
     conexion_for: tokio_rusqlite::Connection,
 ) -> std::io::Result<()> {
     let mut user: String = String::new();
-    let mut indice: usize = 0;
+    // let mut indice: usize = 0;
     loop {
 
         let mut tipe_buf = [0u8; 1];
@@ -122,7 +122,11 @@ async fn client(
 
         let tipo = tipe_buf[0];
 
-        if tipo == 1 {
+        if tipo == 0 {
+            eprintln!("No se que paso!");
+        }
+
+        else if tipo == 1 {
             let mut len_buf = [0u8; 1];
             socket.read_exact(&mut len_buf).await?;
             let len_user = len_buf[0] as usize;
@@ -184,6 +188,7 @@ async fn client(
 
             continue
         }
+
         else if tipo == 2 {
             let mut log_bytes = [0u8; 4];
             socket.read_exact(&mut log_bytes).await?;
@@ -276,30 +281,30 @@ async fn client(
             continue
         }
 
-        else if tipo == 5 {
-
-            let mut len_buf = [0u8; 2];
-            socket.read_exact(&mut len_buf).await?;
-            let len_name = u16::from_be_bytes(len_buf) as usize;
-
-            let mut name_buf = vec![0u8; len_name];
-            socket.read_exact(&mut name_buf).await?;
-
-            let name = String::from_utf8_lossy(&name_buf);
-
-            let path = format!("{}.json", user.clone());
-
-            let arch = std::fs::read_to_string(&path)?;
-            let datos: JsonFinal = serde_json::from_str(&arch)?;
-
-            let indice_a = datos.formatos.iter()
-                .position(|formato| formato.0 == &name);
-
-            if let Some(i) = indice_a {
-                indice = i;
-                eprintln!("el indice es: {}", indice);
-            }
-        }
+        // else if tipo == 5 {
+        //
+        //     let mut len_buf = [0u8; 2];
+        //     socket.read_exact(&mut len_buf).await?;
+        //     let len_name = u16::from_be_bytes(len_buf) as usize;
+        //
+        //     let mut name_buf = vec![0u8; len_name];
+        //     socket.read_exact(&mut name_buf).await?;
+        //
+        //     let name = String::from_utf8_lossy(&name_buf);
+        //
+        //     let path = format!("{}.json", user.clone());
+        //
+        //     let arch = std::fs::read_to_string(&path)?;
+        //     let datos: JsonFinal = serde_json::from_str(&arch)?;
+        //
+        //     let indice_a = datos.formatos.iter()
+        //         .position(|formato| formato.0 == &name);
+        //
+        //     if let Some(i) = indice_a {
+        //         indice = i;
+        //         eprintln!("el indice es: {}", indice);
+        //     }
+        // }
 
         else { println!("No se que es esto: {}", tipo) }
     }
