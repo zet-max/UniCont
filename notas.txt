@@ -1,6 +1,4 @@
-1. poder sacar el formato correcto segun el formato seleccionado.
-2. saber porque no se puede envia los datos del server de detectar.
-3. regresar para seleccionar el formato correcto.
-
+1. regresar para seleccionar el formato correcto.
+2. FASE 2 ;(
 
 comando sierto: git pull origin zet-max --rebase
