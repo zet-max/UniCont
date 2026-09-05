@@ -114,7 +114,7 @@ impl ClienteTcp {
     }
 
     pub async fn enviar(&mut self, mensaje: &[u8], tipo: u8) -> std::io::Result<()> {
-        let len1 = (mensaje.len() as u32).to_be_bytes();
+        let len1 = (mensaje.len() as u16).to_be_bytes();
 
         self.stream.write_all(&[tipo]).await?;
         self.stream.write_all(&len1).await?;
@@ -125,13 +125,13 @@ impl ClienteTcp {
     }
 
     pub async fn etc(&mut self, uno: &[u8], dos: &[u8], tipo: u8) -> std::io::Result<bool> {
-        let len1 = (uno.len() as u32).to_be_bytes();
-        let len2 = (dos.len() as u32).to_be_bytes();
+        let len1 = uno.len() as u8;
+        let len2 = dos.len() as u8;
 
         self.stream.write_all(&[tipo]).await?;
-        self.stream.write_all(&len1).await?;
+        self.stream.write_all(&[len1]).await?;
         self.stream.write_all(&uno).await?;
-        self.stream.write_all(&len2).await?;
+        self.stream.write_all(&[len2]).await?;
         self.stream.write_all(&dos).await?;
 
         let mut buf_bool = [0u8; 1];

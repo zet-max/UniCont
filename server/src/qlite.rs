@@ -57,16 +57,15 @@ pub async fn meter_user(user: User, connection: &Connection) -> Result<()> {
     }).await
 }
 
-pub async fn meter_format(user: String, name: String, inde: u8, connection: &Connection) -> Result<()> {
+pub async fn meter_format(user: String, name: String, connection: &Connection) -> Result<()> {
     connection.call(move |conn| {
         conn.execute(
-            "INSERT INTO formats (owner, name, inde) VALUES (?1, ?2, ?3)",
-            (&user ,&name, &inde),
+            "INSERT INTO formats (owner, name) VALUES (?1, ?2)",
+            (&user, &name),
         )?;
         Ok(())
     }).await
 }
-
 pub async fn list_formats(connection: &Connection, user: String) -> Result<Vec<String>> {
     connection.call(move |conn| {
         let mut stmt = conn.prepare("SELECT name FROM formats WHERE owner = ?1")?;
@@ -88,7 +87,6 @@ pub async fn elim_format(connection: &Connection, name: String, user: String) ->
         Ok(())
     }).await
 }
-
 pub async fn user_ver_con(connection: &Connection, name: String, pass: String, tipe: u8) -> Result<UserRe> {
     connection.call(move |conn| {
         let mut stmt = conn.prepare(

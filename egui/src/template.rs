@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use crate::comunicacion::ClienteTcp;
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
@@ -84,13 +85,12 @@ pub struct Cabesera {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Formato {
-    name: String,
     cabeseras: Vec<Cabesera>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Plantillas {
-    pub formatos: Vec<Formato>,
+    pub formatos: HashMap<String, Formato>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -543,7 +543,7 @@ impl Template {
                                 .unwrap();
                             if let Ok(plantillas) =serde_json::from_str::<Plantillas>(&self.datos_cel) {
                                 self.celdas_edit.clear();
-                                for formato in &plantillas.formatos {
+                                for (_name, formato) in &plantillas.formatos {
                                     for cabesera in &formato.cabeseras {
                                         for celda in &cabesera.celdas {
                                             self.celdas_edit.push(CeldaEdit {
@@ -695,11 +695,14 @@ impl Template {
                             })
                             .collect();
 
+                        let mut formato = HashMap::new();
+
+                        formato.insert(self.for_text.clone(), Formato {
+                            cabeseras
+                        });
+
                         self.datos_mandar = Some(Plantillas {
-                            formatos: vec![Formato {
-                                name: "x".to_string(),
-                                cabeseras,
-                            }],
+                            formatos: formato
                         });
 
                         if let Some(plantilla) = &self.datos_mandar {
