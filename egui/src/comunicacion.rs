@@ -68,10 +68,10 @@ impl ClienteTcp {
         Ok((mi_bool, nombre))
     }
 
-    pub async fn plan(
+    pub async fn plan_multi(
         &mut self,
         img: &[u8],
-        datos: &crate::template::Datos,
+        datos: &Vec<crate::template::Datos>,
         tipo: u8,
     ) -> std::io::Result<String> {
         let bytes = bincode::serde::encode_to_vec(datos, bincode::config::standard()).unwrap();
@@ -101,7 +101,7 @@ impl ClienteTcp {
         &mut self,
         datos_fin: &crate::template::Plantillas,
         tipo: u8,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<Vec<String>> {
         let bytes = bincode::serde::encode_to_vec(datos_fin, bincode::config::standard()).unwrap();
 
         let len1 = (bytes.len() as u32).to_be_bytes();
@@ -110,7 +110,19 @@ impl ClienteTcp {
         self.stream.write_all(&len1).await?;
         self.stream.write_all(&bytes).await?;
 
-        Ok(())
+        let mut len_buf = [0u8; 4];
+        self.stream.read_exact(&mut len_buf).await?;
+        let len = u32::from_be_bytes(len_buf) as usize;
+
+        let mut datos_buf  = vec![0u8; len];
+        self.stream.read_exact(&mut datos_buf).await?;
+
+        let (nombre, _): (Vec<String>, usize) = bincode::serde::decode_from_slice(
+            &datos_buf,
+            bincode::config::standard(),
+        ).unwrap();
+
+        Ok(nombre)
     }
 
     pub async fn enviar(&mut self, mensaje: &[u8], tipo: u8) -> std::io::Result<()> {
@@ -119,6 +131,17 @@ impl ClienteTcp {
         self.stream.write_all(&[tipo]).await?;
         self.stream.write_all(&len1).await?;
         self.stream.write_all(&mensaje).await?;
+        self.stream.flush().await?;
+
+        Ok(())
+    }
+    
+    pub async fn foto_mo(&mut self, foto: &[u8], tipo: u8) -> std::io::Result<()> {
+        let len1 = (foto.len() as u32).to_be_bytes();
+
+        self.stream.write_all(&[tipo]).await?;
+        self.stream.write_all(&len1).await?;
+        self.stream.write_all(&foto).await?;
         self.stream.flush().await?;
 
         Ok(())

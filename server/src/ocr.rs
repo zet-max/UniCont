@@ -7,7 +7,7 @@ use opencv::imgproc::{
 };
 use opencv::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use indexmap::IndexMap;
 use std::fs;
 use tract_onnx::prelude::*;
 use crate::{Datos, Color, Tipe};
@@ -63,7 +63,7 @@ pub struct Formato {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct JsonFinal {
-    pub formatos: HashMap<String, Formato>,
+    pub formatos: IndexMap<String, Formato>,
 }
 
 pub fn detectar(
@@ -236,7 +236,7 @@ pub fn detectar(
         });
     }
 
-    let mut formatos = HashMap::new();
+    let mut formatos = IndexMap::new();
 
     formatos.insert(datos.name.clone(), Formato {
         cabeseras
@@ -258,10 +258,24 @@ pub fn guardar_json_usuario(
 
     let nombre_arch = format!("{}.json", name_user);
 
-    let texto = serde_json::to_string_pretty(&contenido)
-        .expect("Error al serrializar json");
+    let mut json_final: JsonFinal = match fs::read_to_string(&nombre_arch) {
+        Ok(texto) => serde_json::from_str(&texto).unwrap_or(JsonFinal {
+            formatos: IndexMap::new(),
+        }),
+        Err(_) => JsonFinal {
+            formatos: IndexMap::new(),
+        },
+    };
 
-    fs::write(&nombre_arch, texto).expect("no se pudo escribir el archivo json");
+    for (name, format) in contenido.formatos {
+        json_final.formatos.insert(name, format);
+    }
+
+    let contenido = serde_json::to_string_pretty(&json_final)
+        .expect("error al serializar el json");
+
+    fs::write(&nombre_arch, contenido).expect("no se pudo escribir el archivo json");
+
     Ok(())
 }
 
@@ -409,10 +423,10 @@ fn le_celda(modelo: &ModeloOnnx, celda: &Mat, tipo: &str) -> opencv::Result<Stri
 
 pub fn todas_celdas(
     modelo: &ModeloOnnx,
-    recortes: &HashMap<String, Vec<Mat>>,
-    tipos: &HashMap<String, String>,
-) -> opencv::Result<HashMap<String, Vec<String>>> {
-    let mut resultado: HashMap<String, Vec<String>> = HashMap::new();
+    recortes: &IndexMap<String, Vec<Mat>>,
+    tipos: &IndexMap<String, String>,
+) -> opencv::Result<IndexMap<String, Vec<String>>> {
+    let mut resultado: IndexMap<String, Vec<String>> = IndexMap::new();
 
     for (columna, celda) in recortes {
         let tipo = tipos.get(columna).map(|s| s.as_str()).unwrap_or("STR");

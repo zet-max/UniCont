@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use indexmap::IndexMap;
 use crate::comunicacion::ClienteTcp;
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
@@ -38,7 +38,6 @@ impl Color {
             Color::White => "White",
             Color::Blue => "Blue",
             Color::Green => "Green",
-            // etc, segun tus variantes reales
         }
     }
 }
@@ -49,6 +48,7 @@ pub struct Template {
     by_arch: Option<Vec<u8>>,
     pantalla: i8,
     puntos: Vec<egui::Pos2>,
+    perimetros: Vec<Vec<egui::Pos2>>,
     cerrado: i8,
     datos_cel: String,
     datos_mandar: Option<Plantillas>,
@@ -64,6 +64,7 @@ pub struct Template {
     siguiente_id: usize,
     roi_x: f32,
     roi_y: f32,
+    selec: u8,
     pub items: Vec<String>,
     pub runtime: Runtime,
 }
@@ -90,7 +91,7 @@ pub struct Formato {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Plantillas {
-    pub formatos: HashMap<String, Formato>,
+    pub formatos: IndexMap<String, Formato>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -120,6 +121,7 @@ impl Template {
             items: Vec::new(),
             pantalla: 0,
             puntos: Vec::new(),
+            perimetros: Vec::new(),
             cerrado: 0,
             datos_cel: String::new(),
             datos_mandar: None,
@@ -135,6 +137,7 @@ impl Template {
             siguiente_id: 0,
             roi_x: 0.0,
             roi_y: 0.0,
+            selec: 0,
             runtime: Runtime::new().unwrap(),
         }
     }
@@ -149,13 +152,17 @@ impl Template {
             0 => self.lista_plan(ui, datos, cliente_tcp),
             1 => self.arch_fn(ui),
             2 => self.config_arch(ui, cliente_tcp),
-            3 => self.celdas_fn(ui, cliente_tcp),
+            3 => self.celdas_fn(ui, cliente_tcp, datos),
+            4 => {
+
+            }
             _ => {}
         }
 
-        if self.pantalla == 4 {
+        if self.pantalla > 3 {
             true
-        } else {
+        }
+        else {
             false
         }
     }
@@ -203,7 +210,7 @@ impl Template {
                 cliente.enviar(name.as_bytes(), 5)
             ).unwrap();
 
-            self.pantalla = 4;
+            self.pantalla = 5;
         }
 
         if let Some(i) = a_eliminar {
@@ -260,6 +267,9 @@ impl Template {
                 );
 
                 ui.add(egui::Slider::new(&mut self.scalar, 0.2..=1.0));
+                ui.label(egui::RichText::new(
+                    format!("Tablas seleccionadas:\n {}", self.selec)
+                ));
 
                 let response = ui.add(
                     egui::Image::new(textura)
@@ -280,10 +290,31 @@ impl Template {
                 }
 
                 if response.secondary_clicked() && self.puntos.len() > 2 {
-                    self.cerrado = 1;
+                    self.perimetros.push(self.puntos.clone());
+                    self.puntos.clear();
+                    self.selec = self.perimetros.len() as u8;
                 }
 
                 let painter = ui.painter_at(rect);
+
+                for perim in &self.perimetros {
+                    let abs: Vec<egui::Pos2> = perim.iter()
+                        .map(|p| egui::pos2(p.x * ancho_m, p.y * alto_m) + rect.min.to_vec2())
+                        .collect();
+
+                    if abs.len() > 1 {
+                        painter.add(egui::Shape::line(
+                            abs.clone(),
+                            egui::Stroke::new(2.0, egui::Color32::GREEN)
+                        ));
+                        if let (Some(&primero), Some(&ultimo)) = (abs.first(), abs.last()) {
+                            painter.line_segment(
+                                [ultimo, primero],
+                                egui::Stroke::new(2.0, egui::Color32::GREEN)
+                            );
+                        }
+                    }
+                }
 
                 let puntos_abs: Vec<egui::Pos2> = self
                     .puntos
@@ -358,32 +389,64 @@ impl Template {
         let alto = (ui.available_height() * 0.1).clamp(1.0, 100.0);
         let tam = (ui.available_width() / 18.0).clamp(5.0, 64.0);
 
-        let min_x = self
-            .puntos
-            .iter()
-            .map(|p| p.x)
-            .fold(f32::INFINITY, f32::min);
+        let datos_multi: Vec<Datos>  = self.perimetros.iter().enumerate().map(|(i, perim)| {
+            let min_x =
+                perim
+                .iter()
+                .map(|p| p.x)
+                .fold(f32::INFINITY, f32::min);
 
-        let max_x = self
-            .puntos
-            .iter()
-            .map(|p| p.x)
-            .fold(f32::NEG_INFINITY, f32::max);
+            let max_x =
+                perim
+                .iter()
+                .map(|p| p.x)
+                .fold(f32::NEG_INFINITY, f32::max);
 
-        let min_y = self
-            .puntos
-            .iter()
-            .map(|p| p.y)
-            .fold(f32::INFINITY, f32::min);
+            let min_y =
+                perim
+                .iter()
+                .map(|p| p.y)
+                .fold(f32::INFINITY, f32::min);
 
-        let max_y = self
-            .puntos
-            .iter()
-            .map(|p| p.y)
-            .fold(f32::NEG_INFINITY, f32::max);
+            let max_y =
+                perim
+                .iter()
+                .map(|p| p.y)
+                .fold(f32::NEG_INFINITY, f32::max);
 
-        let ancho_en = max_x - min_x;
-        let alto_en = max_y - min_y;
+            let ancho_en = max_x - min_x;
+            let alto_en = max_y - min_y;
+
+            let cor: Cor = Cor {
+                x: (min_x * self.ancho_real) as i32,
+                y: (min_y * self.alto_real) as i32,
+                w: (ancho_en * self.ancho_real) as i32,
+                h: (alto_en * self.alto_real) as i32,
+            };
+            self.roi_x = cor.x as f32;
+            self.roi_y = cor.y as f32;
+
+            Datos {
+                color_table: self.color,
+                perimeter: cor,
+                name: self.for_text.clone(),
+                colums: self.text.split(",").count(),
+                colum: self
+                    .text
+                    .split(',')
+                    .zip(self.tipes.split(','))
+                    .map(|(tex, tipe)| {
+                        let tex = tex.trim().to_string();
+                        let tipe = match tipe {
+                            "NUM" => Tipe::Num,
+                            _ => Tipe::Str,
+                        };
+                        (tex, tipe)
+                    })
+                    .collect()
+            }
+        }).collect();
+
 
         ui.columns(2, |columnas| {
             if let Some(textura) = &self.pre_arch {
@@ -508,38 +571,10 @@ impl Template {
                         // eprintln!("ancho_real={}, alto_real={}, min_x={}, min_y={}, ancho_en={}, alto_en={}",
                         //           self.ancho_real, self.alto_real, min_x, min_y, ancho_en, alto_en);
 
-                        let cor: Cor = Cor {
-                            x: (min_x * self.ancho_real) as i32,
-                            y: (min_y * self.alto_real) as i32,
-                            w: (ancho_en * self.ancho_real) as i32,
-                            h: (alto_en * self.alto_real) as i32,
-                        };
-                        self.roi_x = cor.x as f32;
-                        self.roi_y = cor.y as f32;
-
                         if let Some(msj) = &self.by_arch {
-                            let datos = Datos {
-                                color_table: self.color,
-                                perimeter: cor,
-                                name: self.for_text.clone(),
-                                colums: self.text.split(",").count(),
-                                colum: self
-                                    .text
-                                    .split(',')
-                                    .zip(self.tipes.split(','))
-                                    .map(|(tex, tipe)| {
-                                        let tex = tex.trim().to_string();
-                                        let tipe = match tipe {
-                                            "NUM" => Tipe::Num,
-                                            _ => Tipe::Str,
-                                        };
-                                        (tex, tipe)
-                                    })
-                                    .collect(),
-                            };
                             self.datos_cel = self
                                 .runtime
-                                .block_on(cliente_tcp.plan(&msj, &datos, 2))
+                                .block_on(cliente_tcp.plan_multi(&msj, &datos_multi, 2))
                                 .unwrap();
                             if let Ok(plantillas) =serde_json::from_str::<Plantillas>(&self.datos_cel) {
                                 self.celdas_edit.clear();
@@ -562,14 +597,14 @@ impl Template {
                             }
                         }
 
-                        self.pantalla = 3
+                        self.pantalla = 3;
                     }
                 });
             });
         });
     }
 
-    fn celdas_fn(&mut self, ui: &mut egui::Ui, cliente_tcp: &mut ClienteTcp) {
+    fn celdas_fn(&mut self, ui: &mut egui::Ui, cliente_tcp: &mut ClienteTcp, mut datos_mut: Vec<String>) {
 
         ui.heading("Ajusta las celdas");
 
@@ -668,9 +703,8 @@ impl Template {
                         .add_sized([100.0, 35.0], egui::Button::new("Terminar"))
                         .clicked()
                     {
-                        use std::collections::HashMap;
 
-                        let mut por_columna: HashMap<String, (Tipe, Vec<Celda>)> = HashMap::new();
+                        let mut por_columna: IndexMap<String, (Tipe, Vec<Celda>)> = IndexMap::new();
 
                         for c in &self.celdas_edit {
                             let celda_real = Celda {
@@ -695,7 +729,7 @@ impl Template {
                             })
                             .collect();
 
-                        let mut formato = HashMap::new();
+                        let mut formato = IndexMap::new();
 
                         formato.insert(self.for_text.clone(), Formato {
                             cabeseras
@@ -706,10 +740,11 @@ impl Template {
                         });
 
                         if let Some(plantilla) = &self.datos_mandar {
-                            self.runtime.block_on(cliente_tcp
+                            let datos = self.runtime.block_on(cliente_tcp
                                 .plan_final(&plantilla, 4)).unwrap();
+                            datos_mut = datos;
                         }
-                        self.pantalla = 4;
+                        self.pantalla = 0;
                     }
                 });
             });

@@ -1,4 +1,5 @@
 1. regresar para seleccionar el formato correcto.
-2. FASE 2 ;(
+2. hacignar sus especificaciones a cada tabla.
+3. Ahora si fase 2 ;(
 
 comando sierto: git pull origin zet-max --rebase

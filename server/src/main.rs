@@ -6,6 +6,7 @@ use tokio_rustls::rustls::ServerConfig;
 use std::io::BufReader;
 use std::fs::File;
 use std::net::SocketAddr;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use qlite::*;
 
@@ -107,7 +108,6 @@ async fn client(
     conexion_for: tokio_rusqlite::Connection,
 ) -> std::io::Result<()> {
     let mut user: String = String::new();
-    let mut indice: usize = 0;
     loop {
 
         let mut tipe_buf = [0u8; 1];
@@ -204,24 +204,32 @@ async fn client(
             let mut datos_buf = vec![0u8; log_datos];
             socket.read_exact(&mut datos_buf).await?;
 
-            let (datos, _): (Datos, usize) = bincode::serde::decode_from_slice(
+            let (datos_list, _): (Vec<Datos>, usize) = bincode::serde::decode_from_slice(
                 &datos_buf,
                 bincode::config::standard(),
             ).unwrap();
 
-            let (name_co, tipes): (Vec<String>, Vec<Tipe>) = datos.colum
-                .iter()
-                .map(|(name, tipo)| (name.clone(), *tipo))
-                .unzip();
-            let names: Vec<&str> = name_co.iter().map(|s| s.as_str()).collect();
+            let mut format_map = IndexMap::new();
 
-            let text = match detectar(&img, datos.colums, &datos, &names, &tipes) {
-                Ok(res) => res.into_bytes(),
-                Err(e) => {
-                    eprintln!("Error en OCR: {}", e);
-                    format!("{{\"error\": \"{}\"}}", e).into_bytes()
-                }
-            };
+            for datos in &datos_list {
+                let (name_co, tipes): (Vec<String>, Vec<Tipe>) = datos.colum
+                    .iter()
+                    .map(|(name, tipo)| (name.clone(), *tipo))
+                    .unzip();
+                let names: Vec<&str> = name_co.iter().map(|s| s.as_str()).collect();
+
+                if let Ok(json_u) = detectar(&img, datos.colums, &datos, &names, &tipes) {
+                    if let Ok(formato_parcial) = serde_json::from_str::<JsonFinal>(&json_u) {
+                        for (_nombre_interno, formato) in formato_parcial.formatos {
+                            format_map.insert(datos.name.clone(), formato);
+                        }
+                    }
+                };
+            }
+
+            let json_fin = JsonFinal { formatos: format_map};
+            let text = serde_json::to_string_pretty(&json_fin)?.into_bytes();
+
             let lene = (text.len() as u32).to_be_bytes();
 
             socket.write_all(&lene).await?;
@@ -282,6 +290,18 @@ async fn client(
 
             guardar_json_usuario(&user, contenido).unwrap();
 
+            let nombres = list_formats(&conexion_for, user.clone()).await.unwrap_or_default();
+
+            let datos = bincode::serde::encode_to_vec(
+                nombres,
+                bincode::config::standard()
+            ).unwrap();
+
+            let len = (datos.len() as u32).to_be_bytes();
+
+            socket.write_all(&len).await?;
+            socket.write_all(&datos).await?;
+
             continue
         }
 
@@ -294,20 +314,22 @@ async fn client(
             let mut name_buf = vec![0u8; len_name];
             socket.read_exact(&mut name_buf).await?;
 
-            let name = String::from_utf8_lossy(&name_buf);
+            let name = String::from_utf8_lossy(&name_buf).to_string();
 
             let path = format!("{}.json", user.clone());
 
             let arch = std::fs::read_to_string(&path)?;
             let datos: JsonFinal = serde_json::from_str(&arch)?;
 
-            let indice_a = datos.formatos.iter()
-                .position(|formato| formato.0 == &name);
-
-            if let Some(i) = indice_a {
-                indice = i;
-                eprintln!("el indice es: {}", indice);
+            if let Some(_) = datos.formatos.get(&name) {
+                eprintln!("Encontrado el formato: {}", name);
+            } else {
+                eprintln!("No se encontró el formato: {}", name);
             }
+        }
+
+        else if tipo == 6 {
+
         }
 
         else { println!("No se que es esto: {}", tipo) }
