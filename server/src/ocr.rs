@@ -109,8 +109,6 @@ pub fn detectar(
         morphology_default_border_value()?,
     )?;
 
-    imgcodecs::imwrite("debug_imeg.png", &mascara_dilatada, &Vector::new())?;
-
     let mut debug_full = imagen_or.clone();
     imgproc::rectangle(
         &mut debug_full,
@@ -120,7 +118,6 @@ pub fn detectar(
         imgproc::LINE_8,
         0,
     )?;
-    imgcodecs::imwrite("debug_roi.png", &debug_full, &Vector::new())?;
 
     let mut contornos: Vector<Vector<Point>> = Vector::new();
     imgproc::find_contours(

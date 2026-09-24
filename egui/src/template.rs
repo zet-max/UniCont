@@ -1,7 +1,7 @@
-use indexmap::IndexMap;
 use crate::comunicacion::ClienteTcp;
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
+use indexmap::IndexMap;
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
 // use serde::de::Unexpected::Option;
@@ -49,24 +49,30 @@ pub struct Template {
     pantalla: i8,
     puntos: Vec<egui::Pos2>,
     perimetros: Vec<Vec<egui::Pos2>>,
+    specs: Vec<SpecsTabla>,
+    tabla_act: usize,
     cerrado: i8,
     datos_cel: String,
     datos_mandar: Option<Plantillas>,
     scalar: f32,
-    text: String,
-    for_text: String,
-    filas: Vec<String>,
-    tipes: String,
     color: Color,
     ancho_real: f32,
     alto_real: f32,
     celdas_edit: Vec<CeldaEdit>,
     siguiente_id: usize,
-    roi_x: f32,
-    roi_y: f32,
+    roi_x: Vec<f32>,
+    roi_y: Vec<f32>,
     selec: u8,
+    datos: Vec<String>,
     pub items: Vec<String>,
     pub runtime: Runtime,
+}
+
+struct SpecsTabla {
+    color: Color,
+    name: String,
+    colums: String,
+    tipes: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -106,10 +112,24 @@ pub struct Datos {
 #[allow(dead_code)]
 struct CeldaEdit {
     id: usize,
+    tabla_idx: usize,
     columna: String,
     tipe: Tipe,
-    x: f32, y: f32,
-    w: f32, h: f32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl Default for SpecsTabla {
+    fn default() -> Self {
+        Self {
+            color: Color::Black,
+            name: String::new(),
+            colums: String::new(),
+            tipes: String::new(),
+        }
+    }
 }
 
 impl Template {
@@ -122,22 +142,21 @@ impl Template {
             pantalla: 0,
             puntos: Vec::new(),
             perimetros: Vec::new(),
+            specs: Vec::new(),
+            tabla_act: 0,
             cerrado: 0,
             datos_cel: String::new(),
             datos_mandar: None,
             scalar: 1.0,
-            text: String::new(),
-            for_text: String::new(),
-            filas: Vec::new(),
-            tipes: String::new(),
             color: Color::Black,
             ancho_real: 0.0,
             alto_real: 0.0,
             celdas_edit: Vec::new(),
             siguiente_id: 0,
-            roi_x: 0.0,
-            roi_y: 0.0,
+            roi_x: Vec::new(),
+            roi_y: Vec::new(),
             selec: 0,
+            datos: Vec::new(),
             runtime: Runtime::new().unwrap(),
         }
     }
@@ -148,29 +167,22 @@ impl Template {
         datos: Vec<String>,
         cliente_tcp: &mut ClienteTcp,
     ) -> bool {
+        self.datos = datos;
         match self.pantalla {
-            0 => self.lista_plan(ui, datos, cliente_tcp),
+            0 => self.lista_plan(ui, cliente_tcp),
             1 => self.arch_fn(ui),
             2 => self.config_arch(ui, cliente_tcp),
-            3 => self.celdas_fn(ui, cliente_tcp, datos),
-            4 => {
-
-            }
+            3 => self.celdas_fn(ui, cliente_tcp),
+            4 => {}
             _ => {}
         }
 
-        if self.pantalla > 3 {
-            true
-        }
-        else {
-            false
-        }
+        if self.pantalla > 3 { true } else { false }
     }
 
-    fn lista_plan(&mut self, ui: &mut egui::Ui, datos: Vec<String>, cliente: &mut ClienteTcp) {
+    fn lista_plan(&mut self, ui: &mut egui::Ui, cliente: &mut ClienteTcp) {
         ui.label(egui::RichText::new("Seleccione la plantilla correspondiente").size(20.0));
 
-        self.filas = datos;
         let mut a_eliminar: Option<usize> = None;
         let mut acction: Option<usize> = None;
 
@@ -180,35 +192,32 @@ impl Template {
             .column(Column::remainder())
             .column(Column::auto())
             .body(|body| {
-                body.rows(24.0, self.filas.len(), |mut row| {
+                body.rows(24.0, self.datos.len(), |mut row| {
                     let i = row.index();
 
                     row.col(|ui| {
-
-                        if ui.add(egui::Button::new(&self.filas[i])
-                            .frame(false)).clicked()
+                        if ui
+                            .add(egui::Button::new(&self.datos[i]).frame(false))
+                            .clicked()
                         {
                             acction = Some(i);
                         }
-
                     });
 
                     row.col(|ui| {
-
                         if ui.button("X").clicked() {
                             a_eliminar = Some(i);
                         }
-
                     });
                 });
             });
 
         if let Some(i) = acction {
-            let name = &self.filas[i];
+            let name = &self.datos[i];
 
-            self.runtime.block_on(
-                cliente.enviar(name.as_bytes(), 5)
-            ).unwrap();
+            self.runtime
+                .block_on(cliente.enviar(name.as_bytes(), 5))
+                .unwrap();
 
             self.pantalla = 5;
         }
@@ -261,15 +270,18 @@ impl Template {
                 let ancho_m = max_dis * self.scalar;
                 let alto_m = ancho_m * proporcion;
 
-                ui.label(egui::RichText::new(
-                    "Clic para agregar puntos. Clic derecho para cerrar el perímetro."
-                ).size(18.0)
+                ui.label(
+                    egui::RichText::new(
+                        "Clic para agregar puntos. Clic derecho para cerrar el perímetro.",
+                    )
+                    .size(18.0),
                 );
 
                 ui.add(egui::Slider::new(&mut self.scalar, 0.2..=1.0));
-                ui.label(egui::RichText::new(
-                    format!("Tablas seleccionadas:\n {}", self.selec)
-                ));
+                ui.label(egui::RichText::new(format!(
+                    "Tablas seleccionadas:\n {}",
+                    self.selec
+                )));
 
                 let response = ui.add(
                     egui::Image::new(textura)
@@ -291,6 +303,7 @@ impl Template {
 
                 if response.secondary_clicked() && self.puntos.len() > 2 {
                     self.perimetros.push(self.puntos.clone());
+                    self.specs.push(SpecsTabla::default());
                     self.puntos.clear();
                     self.selec = self.perimetros.len() as u8;
                 }
@@ -298,19 +311,20 @@ impl Template {
                 let painter = ui.painter_at(rect);
 
                 for perim in &self.perimetros {
-                    let abs: Vec<egui::Pos2> = perim.iter()
+                    let abs: Vec<egui::Pos2> = perim
+                        .iter()
                         .map(|p| egui::pos2(p.x * ancho_m, p.y * alto_m) + rect.min.to_vec2())
                         .collect();
 
                     if abs.len() > 1 {
                         painter.add(egui::Shape::line(
                             abs.clone(),
-                            egui::Stroke::new(2.0, egui::Color32::GREEN)
+                            egui::Stroke::new(2.0, egui::Color32::GREEN),
                         ));
                         if let (Some(&primero), Some(&ultimo)) = (abs.first(), abs.last()) {
                             painter.line_segment(
                                 [ultimo, primero],
-                                egui::Stroke::new(2.0, egui::Color32::GREEN)
+                                egui::Stroke::new(2.0, egui::Color32::GREEN),
                             );
                         }
                     }
@@ -385,69 +399,6 @@ impl Template {
     }
 
     fn config_arch(&mut self, ui: &mut egui::Ui, cliente_tcp: &mut ClienteTcp) {
-        let ancho = (ui.available_width() * 0.4).clamp(5.0, 200.0);
-        let alto = (ui.available_height() * 0.1).clamp(1.0, 100.0);
-        let tam = (ui.available_width() / 18.0).clamp(5.0, 64.0);
-
-        let datos_multi: Vec<Datos>  = self.perimetros.iter().enumerate().map(|(i, perim)| {
-            let min_x =
-                perim
-                .iter()
-                .map(|p| p.x)
-                .fold(f32::INFINITY, f32::min);
-
-            let max_x =
-                perim
-                .iter()
-                .map(|p| p.x)
-                .fold(f32::NEG_INFINITY, f32::max);
-
-            let min_y =
-                perim
-                .iter()
-                .map(|p| p.y)
-                .fold(f32::INFINITY, f32::min);
-
-            let max_y =
-                perim
-                .iter()
-                .map(|p| p.y)
-                .fold(f32::NEG_INFINITY, f32::max);
-
-            let ancho_en = max_x - min_x;
-            let alto_en = max_y - min_y;
-
-            let cor: Cor = Cor {
-                x: (min_x * self.ancho_real) as i32,
-                y: (min_y * self.alto_real) as i32,
-                w: (ancho_en * self.ancho_real) as i32,
-                h: (alto_en * self.alto_real) as i32,
-            };
-            self.roi_x = cor.x as f32;
-            self.roi_y = cor.y as f32;
-
-            Datos {
-                color_table: self.color,
-                perimeter: cor,
-                name: self.for_text.clone(),
-                colums: self.text.split(",").count(),
-                colum: self
-                    .text
-                    .split(',')
-                    .zip(self.tipes.split(','))
-                    .map(|(tex, tipe)| {
-                        let tex = tex.trim().to_string();
-                        let tipe = match tipe {
-                            "NUM" => Tipe::Num,
-                            _ => Tipe::Str,
-                        };
-                        (tex, tipe)
-                    })
-                    .collect()
-            }
-        }).collect();
-
-
         ui.columns(2, |columnas| {
             if let Some(textura) = &self.pre_arch {
                 let ui = &mut columnas[0];
@@ -458,97 +409,58 @@ impl Template {
 
             let ui = &mut columnas[1];
 
-            ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new("Color de la tabla").size(25.0));
-                ui.add_space(5.0);
+            ui.label(format!(
+                "Configurando tabla{} de {}",
+                self.tabla_act + 1,
+                self.specs.len()
+            ));
 
-                ui.horizontal(|ui| {
-                    let anchob = 120.0;
-                    let espizq2 = (ui.available_width() - anchob) / 2.0;
-                    if espizq2 > 0.0 {
-                        ui.add_space(espizq2);
-                    }
+            ui.horizontal(|ui| {
+                if ui.button("< Anterior").clicked() && self.tabla_act > 0 {
+                    self.tabla_act -= 1;
+                }
+                if ui.button("Siguiente >").clicked() && self.tabla_act + 1 < self.specs.len() {
+                    self.tabla_act += 1;
+                }
+            });
 
-                    egui::ComboBox::from_id_salt("d")
-                        .selected_text(self.color.texto())
-                        .width(alto)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.color, Color::Black, "Black");
-                            ui.selectable_value(&mut self.color, Color::White, "White");
-                            ui.selectable_value(&mut self.color, Color::Blue, "Blue");
-                            ui.selectable_value(&mut self.color, Color::Green, "Green");
-                        });
+            let spec = &mut self.specs[self.tabla_act];
+
+            ui.label("Color de la tabla");
+            egui::ComboBox::from_id_salt("d")
+                .selected_text(self.color.texto())
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut spec.color, Color::Black, "Black");
+                    ui.selectable_value(&mut spec.color, Color::White, "White");
+                    ui.selectable_value(&mut spec.color, Color::Blue, "Blue");
+                    ui.selectable_value(&mut spec.color, Color::Green, "Green");
                 });
 
-                ui.add_space(10.0);
+            ui.add_space(10.0);
 
-                ui.label(egui::RichText::new("Ingrese el nombre de el formato")
-                    .size(20.5));
+            ui.label("Nombre de la tabla");
+            ui.text_edit_singleline(&mut spec.name);
 
-                ui.add_sized(
-                    [ancho, 20.0],
-                    egui::text_edit::TextEdit::singleline(&mut self.for_text),
-                );
+            ui.add_space(10.0);
 
-                ui.add_space(10.0);
+            ui.label("Columnas (separadas por coma)");
+            ui.text_edit_singleline(&mut spec.colums);
 
-                ui.label(egui::RichText::new("Ingrese el nombre de las cabeseras, separadas por coma")
-                    .size(20.5));
+            ui.add_space(10.0);
 
-                ui.add_sized(
-                    [ancho, 20.0],
-                    egui::text_edit::TextEdit::singleline(&mut self.text),
-                );
+            ui.label(&spec.tipes);
 
-                ui.add_space(3.0);
-                ui.label(
-                    egui::RichText::new(
-                        "Presione NUM o STR si la cabesera es numerico o texto de derecha a izquierda",
-                    )
-                    .size(25.0),
-                );
+            ui.add_space(10.0);
 
-                ui.add_space(10.0);
-
-                ui.label(egui::RichText::new(&self.tipes).size(20.0));
-
-                ui.add_space(10.0);
-
-                ui.horizontal(|ui| {
-                    let anchoa = 400.0;
-                    let espizq = (ui.available_width() - anchoa) / 2.0;
-                    if espizq > 0.0 {
-                        ui.add_space(espizq);
-                    }
-
-                    if ui
-                        .add_sized(
-                            [ancho, alto],
-                            egui::Button::new(egui::RichText::new("NUM").size(tam)),
-                        )
-                        .clicked()
-                    {
-                        self.tipes.push_str("NUM, ");
-                    }
-                    if ui
-                        .add_sized(
-                            [ancho, alto],
-                            egui::Button::new(egui::RichText::new("STR").size(tam)),
-                        )
-                        .clicked()
-                    {
-                        self.tipes.push_str("STR, ");
-                    }
-                });
-
-                if ui
-                    .add_sized(
-                        [ancho + 40.0, alto],
-                        egui::Button::new(egui::RichText::new("Reset").size(tam - 5.0)),
-                    )
-                    .clicked()
-                {
-                    self.tipes.clear();
+            ui.horizontal(|ui| {
+                if ui.button("NUM").clicked() {
+                    spec.tipes.push_str("NUM, ");
+                }
+                if ui.button("STR").clicked() {
+                    spec.tipes.push_str("STR, ");
+                }
+                if ui.button("Reset").clicked() {
+                    spec.tipes.clear();
                 }
             });
         });
@@ -563,30 +475,85 @@ impl Template {
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_sized([100.0, 35.0], egui::Button::new("Sig."))
-                        .clicked()
+                    let es_ultima = self.tabla_act + 1 == self.specs.len();
+                    if es_ultima
+                        && ui
+                            .add_sized([100.0, 35.0], egui::Button::new("Sig."))
+                            .clicked()
                     {
-                        // eprintln!("puntos: {:?}", self.puntos);
-                        // eprintln!("ancho_real={}, alto_real={}, min_x={}, min_y={}, ancho_en={}, alto_en={}",
-                        //           self.ancho_real, self.alto_real, min_x, min_y, ancho_en, alto_en);
+                        self.roi_x.clear();
+                        self.roi_y.clear();
+
+                        let datos_multi: Vec<Datos> = self
+                            .perimetros
+                            .iter()
+                            .zip(self.specs.iter())
+                            .map(|(perim, spec)| {
+                                let min_x = perim.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+                                let max_x =
+                                    perim.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+                                let min_y = perim.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+                                let max_y =
+                                    perim.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+
+                                let cor = Cor {
+                                    x: (min_x * self.ancho_real) as i32,
+                                    y: (min_y * self.alto_real) as i32,
+                                    w: ((max_x - min_x) * self.ancho_real) as i32,
+                                    h: ((max_y - min_y) * self.alto_real) as i32,
+                                };
+
+                                Datos {
+                                    color_table: spec.color,
+                                    perimeter: cor,
+                                    name: spec.name.clone(),
+                                    colums: spec.colums.split(",").count(),
+                                    colum: spec
+                                        .colums
+                                        .split(',')
+                                        .zip(spec.tipes.split(','))
+                                        .map(|(tex, tipe)| {
+                                            let tex = tex.trim().to_string();
+                                            let tipe = match tipe.trim() {
+                                                "NUM" => Tipe::Num,
+                                                _ => Tipe::Str,
+                                            };
+                                            (tex, tipe)
+                                        })
+                                        .collect(),
+                                }
+                            })
+                            .collect();
+
+                        for datos in &datos_multi {
+                            self.roi_x.push(datos.perimeter.x as f32);
+                            self.roi_y.push(datos.perimeter.y as f32);
+                        }
 
                         if let Some(msj) = &self.by_arch {
                             self.datos_cel = self
                                 .runtime
                                 .block_on(cliente_tcp.plan_multi(&msj, &datos_multi, 2))
                                 .unwrap();
-                            if let Ok(plantillas) =serde_json::from_str::<Plantillas>(&self.datos_cel) {
+                            if let Ok(plantillas) =
+                                serde_json::from_str::<Plantillas>(&self.datos_cel)
+                            {
                                 self.celdas_edit.clear();
-                                for (_name, formato) in &plantillas.formatos {
+
+                                for (idx, (_name, formato)) in
+                                    plantillas.formatos.iter().enumerate()
+                                {
+                                    let rx = self.roi_x[idx];
+                                    let ry = self.roi_y[idx];
                                     for cabesera in &formato.cabeseras {
                                         for celda in &cabesera.celdas {
                                             self.celdas_edit.push(CeldaEdit {
                                                 id: self.siguiente_id,
+                                                tabla_idx: idx,
                                                 columna: cabesera.columna.clone(),
                                                 tipe: cabesera.tipo,
-                                                x: (celda.x as f32 + self.roi_x)/ self.ancho_real,
-                                                y: (celda.y as f32 + self.roi_y) / self.alto_real,
+                                                x: (celda.x as f32 + rx) / self.ancho_real,
+                                                y: (celda.y as f32 + ry) / self.alto_real,
                                                 w: celda.w as f32 / self.ancho_real,
                                                 h: celda.h as f32 / self.alto_real,
                                             });
@@ -604,8 +571,11 @@ impl Template {
         });
     }
 
-    fn celdas_fn(&mut self, ui: &mut egui::Ui, cliente_tcp: &mut ClienteTcp, mut datos_mut: Vec<String>) {
-
+    fn celdas_fn(
+        &mut self,
+        ui: &mut egui::Ui,
+        cliente_tcp: &mut ClienteTcp,
+    ) {
         ui.heading("Ajusta las celdas");
 
         let Some(textura) = &self.pre_arch else {
@@ -676,10 +646,13 @@ impl Template {
         if ui.button("+ Agregar celda").clicked() {
             self.celdas_edit.push(CeldaEdit {
                 id: self.siguiente_id,
+                tabla_idx: 0,
                 columna: "nueva".to_string(),
                 tipe: Tipe::Str,
-                x: 0.4, y: 0.4,
-                w: 0.1, h: 0.05,
+                x: 0.4,
+                y: 0.4,
+                w: 0.1,
+                h: 0.05,
             });
             self.siguiente_id += 1
         }
@@ -703,8 +676,8 @@ impl Template {
                         .add_sized([100.0, 35.0], egui::Button::new("Terminar"))
                         .clicked()
                     {
-
-                        let mut por_columna: IndexMap<String, (Tipe, Vec<Celda>)> = IndexMap::new();
+                        let mut por_tabla: IndexMap<usize, IndexMap<String, (Tipe, Vec<Celda>)>> =
+                            IndexMap::new();
 
                         for c in &self.celdas_edit {
                             let celda_real = Celda {
@@ -713,36 +686,37 @@ impl Template {
                                 w: (c.w * self.ancho_real) as i32,
                                 h: (c.h * self.alto_real) as i32,
                             };
-                            por_columna
+                            por_tabla
+                                .entry(c.tabla_idx)
+                                .or_default()
                                 .entry(c.columna.clone())
                                 .or_insert_with(|| (c.tipe, Vec::new()))
                                 .1
                                 .push(celda_real);
                         }
 
-                        let cabeseras: Vec<Cabesera> = por_columna
-                            .into_iter()
-                            .map(|(nombre, (tipo, celdas))| Cabesera {
-                                columna: nombre,
-                                tipo,
-                                celdas,
-                            })
-                            .collect();
+                        let mut formatos_finl = IndexMap::new();
+                        for (tabla_idx, columnas) in por_tabla {
+                            let cabeseras: Vec<Cabesera> = columnas.into_iter()
+                                .map(|(nombre, (tipo, celdas))| Cabesera {
+                                    columna: nombre,
+                                    tipo,
+                                    celdas,
+                                })
+                                .collect();
 
-                        let mut formato = IndexMap::new();
+                            let name_tabla = self.specs[tabla_idx].name.clone();
+                            formatos_finl.insert(name_tabla, Formato { cabeseras });
+                        }
 
-                        formato.insert(self.for_text.clone(), Formato {
-                            cabeseras
-                        });
-
-                        self.datos_mandar = Some(Plantillas {
-                            formatos: formato
-                        });
+                        self.datos_mandar = Some(Plantillas { formatos: formatos_finl});
 
                         if let Some(plantilla) = &self.datos_mandar {
-                            let datos = self.runtime.block_on(cliente_tcp
-                                .plan_final(&plantilla, 4)).unwrap();
-                            datos_mut = datos;
+                            let datos = self
+                                .runtime
+                                .block_on(cliente_tcp.plan_final(&plantilla, 4))
+                                .unwrap();
+                            self.datos = datos;
                         }
                         self.pantalla = 0;
                     }
