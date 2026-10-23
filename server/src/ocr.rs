@@ -63,7 +63,7 @@ pub struct Formato {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct JsonFinal {
-    pub formatos: IndexMap<String, Formato>,
+    pub formatos: IndexMap<String, IndexMap<String, Formato>>,
 }
 
 pub fn detectar(
@@ -108,6 +108,11 @@ pub fn detectar(
         BORDER_CONSTANT,
         morphology_default_border_value()?,
     )?;
+    // imgcodecs::imwrite(
+    //     "debug mascara.png",
+    //     &mascara_dilatada,
+    //     &Vector::new()
+    // )?;
 
     let mut debug_full = imagen_or.clone();
     imgproc::rectangle(
@@ -205,14 +210,14 @@ pub fn detectar(
         .flatten()
         .collect();
 
-    // eprintln!("--- Encabezado reconstruido ---");
-    // for (i, c) in celdas_cabe.iter().enumerate() {
-    //     eprintln!("Cabecera{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
-    // }
-    // eprintln!("--- Celdas de datos ---");
-    // for (i, c) in celdas_datos.iter().enumerate() {
-    //     eprintln!("Celda{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
-    // }
+    eprintln!("--- Encabezado reconstruido ---");
+    for (i, c) in celdas_cabe.iter().enumerate() {
+        eprintln!("Cabecera{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
+    }
+    eprintln!("--- Celdas de datos ---");
+    for (i, c) in celdas_datos.iter().enumerate() {
+        eprintln!("Celda{}, x={}, y={}, w={}, h={}", i, c.x, c.y, c.w, c.h);
+    }
 
     let mut cabeseras = Vec::new();
 
@@ -233,11 +238,13 @@ pub fn detectar(
         });
     }
 
-    let mut formatos = IndexMap::new();
-
-    formatos.insert(datos.name.clone(), Formato {
+    let mut cabeseras_map = IndexMap::new();
+    cabeseras_map.insert(datos.name.clone(),Formato {
         cabeseras
     });
+
+    let mut formatos = IndexMap::new();
+    formatos.insert(datos.name.clone(), cabeseras_map);
 
     let json_final = JsonFinal {
         formatos

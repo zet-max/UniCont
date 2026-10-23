@@ -1,5 +1,4 @@
 1. regresar para seleccionar el formato correcto.
-2. hacignar sus especificaciones a cada tabla.
-3. Ahora si fase 2 ;(
+2. Poder detectar correctamente las cabeseras horizontales.
 
 comando sierto: git pull origin zet-max --rebase

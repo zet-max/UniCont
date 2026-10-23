@@ -51,11 +51,11 @@ pub struct Template {
     perimetros: Vec<Vec<egui::Pos2>>,
     specs: Vec<SpecsTabla>,
     tabla_act: usize,
+    name_format: String,
     cerrado: i8,
     datos_cel: String,
     datos_mandar: Option<Plantillas>,
     scalar: f32,
-    color: Color,
     ancho_real: f32,
     alto_real: f32,
     celdas_edit: Vec<CeldaEdit>,
@@ -97,7 +97,7 @@ pub struct Formato {
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Plantillas {
-    pub formatos: IndexMap<String, Formato>,
+    pub formatos: IndexMap<String, IndexMap<String, Formato>>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -112,7 +112,7 @@ pub struct Datos {
 #[allow(dead_code)]
 struct CeldaEdit {
     id: usize,
-    tabla_idx: usize,
+    tabla_name: String,
     columna: String,
     tipe: Tipe,
     x: f32,
@@ -144,11 +144,11 @@ impl Template {
             perimetros: Vec::new(),
             specs: Vec::new(),
             tabla_act: 0,
+            name_format: String::new(),
             cerrado: 0,
             datos_cel: String::new(),
             datos_mandar: None,
             scalar: 1.0,
-            color: Color::Black,
             ancho_real: 0.0,
             alto_real: 0.0,
             celdas_edit: Vec::new(),
@@ -409,60 +409,71 @@ impl Template {
 
             let ui = &mut columnas[1];
 
-            ui.label(format!(
-                "Configurando tabla{} de {}",
-                self.tabla_act + 1,
-                self.specs.len()
-            ));
+            if self.tabla_act < self.specs.len() {
+                ui.label(format!(
+                    "Configurando tabla{} de {}",
+                    self.tabla_act + 1,
+                    self.specs.len() + 1,
+                ));
+            } else {
+                ui.label("Nombre del formato (tine todas las tablas");
+                ui.text_edit_singleline(&mut self.name_format);
+            }
 
-            ui.horizontal(|ui| {
-                if ui.button("< Anterior").clicked() && self.tabla_act > 0 {
-                    self.tabla_act -= 1;
-                }
-                if ui.button("Siguiente >").clicked() && self.tabla_act + 1 < self.specs.len() {
-                    self.tabla_act += 1;
-                }
-            });
-
-            let spec = &mut self.specs[self.tabla_act];
-
-            ui.label("Color de la tabla");
-            egui::ComboBox::from_id_salt("d")
-                .selected_text(self.color.texto())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut spec.color, Color::Black, "Black");
-                    ui.selectable_value(&mut spec.color, Color::White, "White");
-                    ui.selectable_value(&mut spec.color, Color::Blue, "Blue");
-                    ui.selectable_value(&mut spec.color, Color::Green, "Green");
+            if self.tabla_act < self.specs.len() {
+                ui.horizontal(|ui| {
+                    if ui.button("< Anterior").clicked() && self.tabla_act > 0
+                    {
+                        self.tabla_act -= 1;
+                    }
+                    if ui.button("Siguiente >").clicked() && self.tabla_act < self.specs.len()
+                    {
+                        self.tabla_act += 1;
+                    }
                 });
+            }
 
-            ui.add_space(10.0);
+            if self.tabla_act < self.specs.len() {
+                let spec = &mut self.specs[self.tabla_act];
 
-            ui.label("Nombre de la tabla");
-            ui.text_edit_singleline(&mut spec.name);
+                ui.label("Color de la tabla");
+                egui::ComboBox::from_id_salt("d")
+                    .selected_text(spec.color.texto())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut spec.color, Color::Black, "Black");
+                        ui.selectable_value(&mut spec.color, Color::White, "White");
+                        ui.selectable_value(&mut spec.color, Color::Blue, "Blue");
+                        ui.selectable_value(&mut spec.color, Color::Green, "Green");
+                    });
 
-            ui.add_space(10.0);
+                ui.add_space(10.0);
 
-            ui.label("Columnas (separadas por coma)");
-            ui.text_edit_singleline(&mut spec.colums);
+                ui.label("Nombre de la tabla");
+                ui.text_edit_singleline(&mut spec.name);
 
-            ui.add_space(10.0);
+                ui.add_space(10.0);
 
-            ui.label(&spec.tipes);
+                ui.label("Columnas (separadas por coma)");
+                ui.text_edit_singleline(&mut spec.colums);
 
-            ui.add_space(10.0);
+                ui.add_space(10.0);
 
-            ui.horizontal(|ui| {
-                if ui.button("NUM").clicked() {
-                    spec.tipes.push_str("NUM, ");
-                }
-                if ui.button("STR").clicked() {
-                    spec.tipes.push_str("STR, ");
-                }
-                if ui.button("Reset").clicked() {
-                    spec.tipes.clear();
-                }
-            });
+                ui.label(&spec.tipes);
+
+                ui.add_space(10.0);
+
+                ui.horizontal(|ui| {
+                    if ui.button("NUM").clicked() {
+                        spec.tipes.push_str("NUM, ");
+                    }
+                    if ui.button("STR").clicked() {
+                        spec.tipes.push_str("STR, ");
+                    }
+                    if ui.button("Reset").clicked() {
+                        spec.tipes.clear();
+                    }
+                });
+            }
         });
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
@@ -475,7 +486,7 @@ impl Template {
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let es_ultima = self.tabla_act + 1 == self.specs.len();
+                    let es_ultima = self.tabla_act == self.specs.len();
                     if es_ultima
                         && ui
                             .add_sized([100.0, 35.0], egui::Button::new("Sig."))
@@ -525,9 +536,13 @@ impl Template {
                             })
                             .collect();
 
+                        let mut roi_name: std::collections::HashMap<String, (f32, f32)> =
+                            Default::default();
                         for datos in &datos_multi {
-                            self.roi_x.push(datos.perimeter.x as f32);
-                            self.roi_y.push(datos.perimeter.y as f32);
+                            roi_name.insert(
+                                datos.name.clone(),
+                                (datos.perimeter.x as f32, datos.perimeter.y as f32),
+                            );
                         }
 
                         if let Some(msj) = &self.by_arch {
@@ -535,29 +550,31 @@ impl Template {
                                 .runtime
                                 .block_on(cliente_tcp.plan_multi(&msj, &datos_multi, 2))
                                 .unwrap();
+
                             if let Ok(plantillas) =
                                 serde_json::from_str::<Plantillas>(&self.datos_cel)
                             {
                                 self.celdas_edit.clear();
 
-                                for (idx, (_name, formato)) in
-                                    plantillas.formatos.iter().enumerate()
-                                {
-                                    let rx = self.roi_x[idx];
-                                    let ry = self.roi_y[idx];
-                                    for cabesera in &formato.cabeseras {
-                                        for celda in &cabesera.celdas {
-                                            self.celdas_edit.push(CeldaEdit {
-                                                id: self.siguiente_id,
-                                                tabla_idx: idx,
-                                                columna: cabesera.columna.clone(),
-                                                tipe: cabesera.tipo,
-                                                x: (celda.x as f32 + rx) / self.ancho_real,
-                                                y: (celda.y as f32 + ry) / self.alto_real,
-                                                w: celda.w as f32 / self.ancho_real,
-                                                h: celda.h as f32 / self.alto_real,
-                                            });
-                                            self.siguiente_id += 1;
+                                for (_, tablas) in &plantillas.formatos {
+                                    for (name_table, formato) in tablas {
+                                        let (rx, ry) =
+                                            roi_name.get(name_table).copied().unwrap_or((0.0, 0.0));
+
+                                        for cabesera in &formato.cabeseras {
+                                            for celda in &cabesera.celdas {
+                                                self.celdas_edit.push(CeldaEdit {
+                                                    id: self.siguiente_id,
+                                                    tabla_name: name_table.clone(),
+                                                    columna: cabesera.columna.clone(),
+                                                    tipe: cabesera.tipo,
+                                                    x: (celda.x as f32 + rx) / self.ancho_real,
+                                                    y: (celda.y as f32 + ry) / self.alto_real,
+                                                    w: celda.w as f32 / self.ancho_real,
+                                                    h: celda.h as f32 / self.alto_real,
+                                                });
+                                                self.siguiente_id += 1;
+                                            }
                                         }
                                     }
                                 }
@@ -571,11 +588,7 @@ impl Template {
         });
     }
 
-    fn celdas_fn(
-        &mut self,
-        ui: &mut egui::Ui,
-        cliente_tcp: &mut ClienteTcp,
-    ) {
+    fn celdas_fn(&mut self, ui: &mut egui::Ui, cliente_tcp: &mut ClienteTcp) {
         ui.heading("Ajusta las celdas");
 
         let Some(textura) = &self.pre_arch else {
@@ -646,7 +659,7 @@ impl Template {
         if ui.button("+ Agregar celda").clicked() {
             self.celdas_edit.push(CeldaEdit {
                 id: self.siguiente_id,
-                tabla_idx: 0,
+                tabla_name: self.specs[self.tabla_act].name.clone(),
                 columna: "nueva".to_string(),
                 tipe: Tipe::Str,
                 x: 0.4,
@@ -676,7 +689,7 @@ impl Template {
                         .add_sized([100.0, 35.0], egui::Button::new("Terminar"))
                         .clicked()
                     {
-                        let mut por_tabla: IndexMap<usize, IndexMap<String, (Tipe, Vec<Celda>)>> =
+                        let mut por_tabla: IndexMap<String, IndexMap<String, (Tipe, Vec<Celda>)>> =
                             IndexMap::new();
 
                         for c in &self.celdas_edit {
@@ -687,7 +700,7 @@ impl Template {
                                 h: (c.h * self.alto_real) as i32,
                             };
                             por_tabla
-                                .entry(c.tabla_idx)
+                                .entry(c.tabla_name.clone())
                                 .or_default()
                                 .entry(c.columna.clone())
                                 .or_insert_with(|| (c.tipe, Vec::new()))
@@ -695,9 +708,10 @@ impl Template {
                                 .push(celda_real);
                         }
 
-                        let mut formatos_finl = IndexMap::new();
-                        for (tabla_idx, columnas) in por_tabla {
-                            let cabeseras: Vec<Cabesera> = columnas.into_iter()
+                        let mut tablas = IndexMap::new();
+                        for (nombre_tabla, columnas) in por_tabla {
+                            let cabeseras: Vec<Cabesera> = columnas
+                                .into_iter()
                                 .map(|(nombre, (tipo, celdas))| Cabesera {
                                     columna: nombre,
                                     tipo,
@@ -705,11 +719,15 @@ impl Template {
                                 })
                                 .collect();
 
-                            let name_tabla = self.specs[tabla_idx].name.clone();
-                            formatos_finl.insert(name_tabla, Formato { cabeseras });
+                            tablas.insert(nombre_tabla, Formato { cabeseras });
                         }
 
-                        self.datos_mandar = Some(Plantillas { formatos: formatos_finl});
+                        let mut formatos_finl = IndexMap::new();
+                        formatos_finl.insert(self.name_format.clone(), tablas);
+                        
+                        self.datos_mandar = Some(Plantillas {
+                            formatos: formatos_finl,
+                        });
 
                         if let Some(plantilla) = &self.datos_mandar {
                             let datos = self

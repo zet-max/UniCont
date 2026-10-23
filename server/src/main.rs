@@ -218,13 +218,17 @@ async fn client(
                     .unzip();
                 let names: Vec<&str> = name_co.iter().map(|s| s.as_str()).collect();
 
-                if let Ok(json_u) = detectar(&img, datos.colums, &datos, &names, &tipes) {
-                    if let Ok(formato_parcial) = serde_json::from_str::<JsonFinal>(&json_u) {
-                        for (_nombre_interno, formato) in formato_parcial.formatos {
-                            format_map.insert(datos.name.clone(), formato);
+                match detectar(&img, datos.colums, datos, &names, &tipes) {
+                    Ok(json_u) => match serde_json::from_str::<JsonFinal>(&json_u) {
+                        Ok(formato_parcial) => {
+                            for (_, formato) in formato_parcial.formatos {
+                                format_map.insert(datos.name.clone(), formato);
+                            }
                         }
-                    }
-                };
+                        Err(e) => eprintln!("No se pudo parsear la respuesta de '{}': {} -> {:?}", datos.name, e, json_u),
+                    },
+                    Err(e) => eprintln!("detectar() falló para '{}': {}", datos.name, e),
+                }
             }
 
             let json_fin = JsonFinal { formatos: format_map};
