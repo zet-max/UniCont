@@ -1,4 +1,5 @@
 1. regresar para seleccionar el formato correcto.
 2. Poder detectar correctamente las cabeseras horizontales.
+3. Usar el tipo para saber si va a ser horizontal o vertical.
 
 comando sierto: git pull origin zet-max --rebase

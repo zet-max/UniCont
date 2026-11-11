@@ -73,6 +73,7 @@ struct SpecsTabla {
     name: String,
     colums: String,
     tipes: String,
+    tipe: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -107,6 +108,7 @@ pub struct Datos {
     name: String,
     colums: usize,
     colum: Vec<(String, Tipe)>,
+    tipe: String,
 }
 
 #[allow(dead_code)]
@@ -128,6 +130,7 @@ impl Default for SpecsTabla {
             name: String::new(),
             colums: String::new(),
             tipes: String::new(),
+            tipe: String::new(),
         }
     }
 }
@@ -453,6 +456,15 @@ impl Template {
 
                 ui.add_space(10.0);
 
+                egui::ComboBox::from_id_salt("B")
+                    .selected_text(spec.tipe.clone())
+                    .show_ui(ui, |ui|{
+                        ui.selectable_value(&mut spec.tipe, "Horizontal".to_string(), "Horizontal");
+                        ui.selectable_value(&mut spec.tipe, "Vertical".to_string(), "Vertical");
+                    });
+
+                ui.add_space(10.0);
+
                 ui.label("Columnas (separadas por coma)");
                 ui.text_edit_singleline(&mut spec.colums);
 
@@ -519,6 +531,7 @@ impl Template {
                                     perimeter: cor,
                                     name: spec.name.clone(),
                                     colums: spec.colums.split(",").count(),
+                                    tipe: spec.tipe.clone(),
                                     colum: spec
                                         .colums
                                         .split(',')

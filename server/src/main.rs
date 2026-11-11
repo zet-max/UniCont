@@ -46,6 +46,7 @@ pub struct Datos {
     name: String,
     colums: usize,
     colum: Vec<(String, Tipe)>,
+    tipe: String,
 }
 
 fn cargar_acceptor() -> TlsAcceptor {
