@@ -16,7 +16,7 @@ fn main() -> eframe::Result {
     let opciones = eframe::NativeOptions::default();
 
     eframe::run_native(
-        "All-to-one",
+        "UniCount System",
         opciones,
         Box::new(|_cc| Ok(Box::new(Miapp::default()))),
     )

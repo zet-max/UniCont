@@ -429,7 +429,9 @@ impl Template {
                     {
                         self.tabla_act -= 1;
                     }
-                    if ui.button("Siguiente >").clicked() && self.tabla_act < self.specs.len()
+                    if ui.button("Siguiente >").clicked()
+                        && self.tabla_act < self.specs.len()
+                        && !self.specs[self.tabla_act].colums.trim().is_empty()
                     {
                         self.tabla_act += 1;
                     }
